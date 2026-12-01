@@ -1,0 +1,8 @@
+HAVEN V4 — verificação 01/12/2026
+
+API: 14/14 testes unitários/integrados aprovados com TestClient e mocks do Supabase.
+Inclui reconhecimento sem modelo, autenticação, histórico, palavras e expressões, atividades, pontuação, progresso e tema.
+JavaScript: node --check dos scripts embutidos; 100 IDs únicos; todos os 83 IDs anteriores preservados.
+Supabase real: 30 sinais, 30 links de vídeo, 12 lições, 9 módulos, 24 exercícios publicados; leitura como anon confirmada; INSERT de teste com papel authenticated e RLS aprovado e revertido em transação. Nenhum dado de tentativa de teste foi mantido.
+Navegador: execução bloqueada por política do ambiente (ERR_BLOCKED_BY_ADMINISTRATOR). Teste visual/interativo real pendente.
+Webcam, modelos treinados, login real com o .env e Windows: pendentes.

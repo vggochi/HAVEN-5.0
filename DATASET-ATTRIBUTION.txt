@@ -1,0 +1,8 @@
+MINDS-Libras:
+- Hugging Face mirror: ibmectech/minds-libras-raw
+- Original dataset catalog: MINDS-Libras Dataset (RGB-D sensor data)
+- Original catalog reports CC BY 4.0 and approximately 2,149,770,033 bytes.
+- Hugging Face mirror README describes 800 MP4s, 20 isolated-sign classes, 8 signers,
+  5 repetitions per signer/class. The README does not state a license; verify permissions
+  with the uploader before redistributing that mirror or publishing derived media.
+- Cite the original dataset/paper and the actual source/version used in the TCC.

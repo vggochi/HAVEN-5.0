@@ -1,0 +1,4 @@
+17 testes automatizados passaram. Sintaxe Python e JavaScript conferida.
+Testes de API com Supabase simulado e de reconhecimento com classificador controlado.
+Não são métricas de acurácia real. Não houve treinamento com a base MINDS-Libras,
+teste de webcam ou teste do .bat no Windows neste ambiente. Nenhum SQL foi alterado.

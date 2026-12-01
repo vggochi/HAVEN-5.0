@@ -1,0 +1,32 @@
+HAVEN 5.0 - Reconhecimento de sinais isolados
+
+1. Preserve seu projeto antigo. Se optar pelo ZIP completo, copie backend/.env,
+   backend/datasets, backend/models e suas imagens originais da versão anterior.
+2. Execute INSTALAR.bat se ainda não existir o venv.
+3. Execute ATIVAR-RECONHECIMENTO.bat. Opção 1 utiliza vídeos locais; opção 2
+   baixa uma amostra balanceada de 40 vídeos reais de Banheiro, Cinco, Filho e Vacina
+   (5 sinalizantes x 2 exemplos por classe), após confirmação das condições de uso.
+   Pode ocupar alguns GB. A base inteira tem 47,8 GB e não é baixada por padrão.
+4. O script cria features.npz e words.joblib apenas após extração e treinamento reais.
+   O desempenho é avaliado com separação por sinalizante. Não há modelo fictício.
+5. Inicie o HAVEN. Abra Tradutor > Sinais isolados > Ativar câmera. Confira o
+   vocabulário treinado. Mostre as mãos, faça um sinal completo durante a captura,
+   e retire as mãos para armar novamente. Desmarque reconhecimento automático
+   para usar o botão de captura manual. A câmera não envia imagens, só landmarks.
+6. Verifique http://127.0.0.1:8000/api/recognition/health. words.ready deve ser true.
+   Se não estiver, veja a mensagem do treinamento e confira backend/models/words.joblib.
+   A interface consulta novamente a saúde do modelo enquanto a câmera está ativa.
+7. Para mais classes, use (a partir de backend e com venv ativo):
+   python scripts/download_minds.py --classes all --signers 5 --repetitions 2
+   Depois rode novamente a opção 1. O download será bem maior.
+8. Letras estáticas: use o coletor de amostras e TREINAR-LETRAS.bat como antes.
+
+Fonte: https://huggingface.co/datasets/ibmectech/minds-libras-raw
+Origem: https://minds.eng.ufmg.br/projects.php
+A licença do espelho não está explícita: confira a autorização antes de baixar/usar.
+Não foram redistribuídos vídeos ou pesos de terceiros.
+
+Limitações: este ZIP não contém os vídeos ou o modelo treinado. As tentativas de
+obter a base neste ambiente falharam por restrição de rede; a webcam real também
+não foi testada. O classificador analisa mãos e movimentos, não face e corpo;
+reconhecimento restrito ao vocabulário treinado, não tradução de frases em Libras.
