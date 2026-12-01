@@ -1,0 +1,3 @@
+O treinamento gera words.joblib ou letters.joblib. Nenhum modelo ficticio foi incluido.
+O extrator baixa hand_landmarker.task da fonte oficial MediaPipe, se necessitar.
+Nunca carregue arquivos joblib desconhecidos ou nao confiaveis.

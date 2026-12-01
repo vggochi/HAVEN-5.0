@@ -1,0 +1,3 @@
+Exporte o JSON de amostras da area administrativa do HAVEN (ou utilize um JSON compatível).
+Salve aqui como letters-export.json. Use códigos anônimos de pelo menos 3 participantes.
+Cada letra precisa ter exemplos em todos os participantes. J e Z nao sao incluidos no modelo estatico.

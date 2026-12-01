@@ -1,0 +1,6 @@
+Dataset: https://huggingface.co/datasets/ibmectech/minds-libras-raw
+Baixe os videos autorizados de cada classe, de pelo menos 3 sinalizantes, para videos/.
+Preserve os nomes originais, por exemplo 01AcontecerSinalizador01-1.mp4.
+Se houver annotations.csv, suas colunas precisam incluir class, user_id, video_id (video_name opcional).
+Sem CSV, o extrator tenta interpretar o nome original dos videos.
+Nao ha videos nem modelos treinados incluidos. Verifique a licenca antes de baixar, usar ou distribuir.
