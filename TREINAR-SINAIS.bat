@@ -10,7 +10,7 @@ if not exist "venv\Scripts\python.exe" (
 set "PY=venv\Scripts\python.exe"
 echo HAVEN - Ativacao da IA de sinais isolados
 echo 1 - Treinar com os videos que ja estao na pasta datasets\minds-libras
-echo 2 - Baixar amostra balanceada MINDS-Libras e treinar (40 videos, varios GB)
+echo 2 - Baixar amostra balanceada MINDS-Libras e treinar (200 videos, varios GB)
 echo 3 - Sair sem alterar nada
 choice /C 123 /N /M "Escolha: "
 if errorlevel 3 exit /b 0

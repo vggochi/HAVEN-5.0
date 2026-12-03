@@ -5,7 +5,7 @@ import sys
 import csv
 import urllib.request
 import hashlib
-import os
+import subprocess
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -112,12 +112,44 @@ def extract_video(path: Path, landmarker) -> np.ndarray:
     return sequence_to_vector(frames[visible[0]:visible[-1]+1])
 
 
+def extract_keyframes(path: Path, landmarker) -> np.ndarray:
+    """Sample independently decodable H.264 frames on a uniform 10 Hz timeline."""
+    width, height = 768, 432
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-skip_frame", "nokey", "-skip_loop_filter", "all",
+            "-threads", "1", "-i", str(path), "-an",
+            "-vf", f"fps=10,scale={width}:{height}", "-filter_threads", "1",
+            "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ],
+        timeout=60,
+    )
+    frames = []
+    previous = None
+    frame = None
+    visible_keyframes = 0
+    for rgb in np.frombuffer(raw, dtype=np.uint8).reshape(-1, height, width, 3):
+        if previous is None or not np.array_equal(rgb, previous):
+            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            frame = result_to_frame(landmarker.detect(image))
+            visible_keyframes += bool(frame["hands"])
+            previous = rgb
+        frames.append(frame)
+    visible = [i for i, frame in enumerate(frames) if frame["hands"]]
+    if visible_keyframes < 3 or len(visible) < 8:
+        raise ValueError("Poucos quadros-chave com mãos detectadas")
+    return sequence_to_vector(frames[visible[0]:visible[-1] + 1])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", default="datasets/minds-libras")
     parser.add_argument("--output", default="datasets/minds-libras/features.npz")
     parser.add_argument("--limit", type=int, default=0, help="0 = todos; útil para teste inicial")
+    parser.add_argument("--keyframes", action="store_true", help="Acelera a extração de vídeos MINDS-Libras com FFmpeg.")
     args = parser.parse_args()
+    extractor = extract_keyframes if args.keyframes else extract_video
+    cache_version = "v1-keyframes768" if args.keyframes else "v1-resize960"
 
     dataset_dir = Path(args.dataset)
     csv_path = dataset_dir / "annotations.csv"
@@ -163,12 +195,12 @@ def main():
 
             try:
                 stat = video_path.stat()
-                key = hashlib.sha256(f"v1-resize960:{video_path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
+                key = hashlib.sha256(f"{cache_version}:{video_path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
                 cached = cache / (key + ".npy")
                 if cached.exists():
                     feature = np.load(cached, allow_pickle=False)
                 else:
-                    feature = extract_video(video_path, landmarker)
+                    feature = extractor(video_path, landmarker)
                     np.save(cached, feature, allow_pickle=False)
                 X.append(feature)
                 y.append(label)

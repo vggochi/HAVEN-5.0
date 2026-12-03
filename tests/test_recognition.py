@@ -31,4 +31,18 @@ class RecognitionTests(unittest.TestCase):
             with patch.object(model,'MODEL_DIR',root),patch.object(model,'load_model',return_value={'model':ControlledClassifier([.51,.49]),'frames':32}):
                 self.assertFalse(model.predict('words',frames)['accepted'])
 
+    def test_bundled_word_vocabulary(self):
+        path = Path(__file__).resolve().parents[1] / 'models' / 'words.joblib'
+        payload = model.load_model(str(path), path.stat().st_mtime_ns)
+        self.assertEqual(set(payload['model'].classes_), {
+            'Acontecer', 'Aluno', 'Amarelo', 'América', 'Aproveitar',
+            'Bala', 'Banco', 'Banheiro', 'Barulho', 'Cinco', 'Conhecer',
+            'Espelho', 'Esquina', 'Filho', 'Maçã', 'Medo', 'Ruim',
+            'Sapo', 'Vacina', 'Vontade',
+        })
+        self.assertEqual(payload['model'].n_features_in_, 32 * 134)
+        self.assertGreater(payload['threshold'], 0)
+        self.assertLessEqual(payload['threshold'], 1)
+
+
 if __name__=='__main__':unittest.main()

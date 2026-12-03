@@ -4,8 +4,8 @@ HAVEN 5.0 - Reconhecimento de sinais isolados
    datasets e models e suas imagens originais da versão anterior.
 2. Execute INSTALAR.bat se ainda não existir o venv.
 3. Execute ATIVAR-RECONHECIMENTO.bat. Opção 1 utiliza vídeos locais; opção 2
-   baixa uma amostra balanceada de 40 vídeos reais de Banheiro, Cinco, Filho e Vacina
-   (5 sinalizantes x 2 exemplos por classe), após confirmação das condições de uso.
+   baixa uma amostra balanceada de 200 vídeos (20 sinais, 5 sinalizantes e
+   2 exemplos por sinal por pessoa), após confirmação das condições de uso.
    Pode ocupar alguns GB. A base inteira tem 47,8 GB e não é baixada por padrão.
 4. O script cria features.npz e words.joblib apenas após extração e treinamento reais.
    O desempenho é avaliado com separação por sinalizante. Não há modelo fictício.
@@ -26,6 +26,6 @@ Origem: https://minds.eng.ufmg.br/projects.php
 A licença do espelho não está explícita: confira a autorização antes de baixar/usar.
 Os vídeos brutos não fazem parte do repositório.
 
-Limitações: o modelo de palavras incluído tem duas classes (Banheiro e Cinco).
+O modelo de palavras incluído cobre os 20 sinais isolados da base MINDS-Libras.
 Letras exigem amostras próprias e treinamento. O classificador analisa mãos e
 movimentos, com vocabulário restrito às classes treinadas.

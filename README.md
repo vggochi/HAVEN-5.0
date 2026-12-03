@@ -2,7 +2,7 @@
 
 *Every voice deserves to be understood.*
 
-Versão 5.0 — HAVEN Academy, tema claro/escuro e reconhecimento de sinais isolados. Frontend HTML/CSS/JS; FastAPI; Supabase Auth/PostgreSQL; reconhecimento temporal de sinais isolados por MediaPipe e Random Forest. Não é tradução gramatical completa de Libras.
+Versão 5.0 — HAVEN Academy, tema claro/escuro e reconhecimento de sinais isolados. Frontend HTML/CSS/JS; FastAPI; Supabase Auth/PostgreSQL; reconhecimento temporal de sinais isolados por MediaPipe e Extra Trees. Não é tradução gramatical completa de Libras.
 
 ## 1. Execute no Windows
 
@@ -26,11 +26,11 @@ O script baixa somente os sete PNGs conhecidos do repositório público; não mo
 
 ## 3. Reconhecimento de sinais isolados
 
-O modelo incluído em `models/words.joblib` reconhece **Banheiro** e **Cinco** e foi treinado com características extraídas de 12 vídeos de três sinalizantes. O modo de letras requer um artefato de treinamento próprio. Os vídeos brutos ficam fora do repositório. A base escolhida tem 20 sinais; a versão espelhada está em https://huggingface.co/datasets/ibmectech/minds-libras-raw. Não é necessário baixar a base inteira para validar o fluxo; escolha um conjunto balanceado de classes e participantes com permissão de uso.
+O modelo incluído em `models/words.joblib` oferece os 20 sinais isolados da base MINDS-Libras. Acontecer, Aluno, Amarelo, América, Aproveitar, Bala, Banco, Banheiro, Barulho, Cinco, Conhecer, Espelho, Esquina, Filho, Maçã, Medo, Ruim, Sapo, Vacina e Vontade. O modo de letras requer um modelo separado. Os vídeos brutos ficam fora do repositório. [Acesso à base](https://huggingface.co/datasets/ibmectech/minds-libras-raw)
 
 - Coloque os vídeos autorizados em `datasets/minds-libras/videos/`. Preserve os nomes originais ou forneça `annotations.csv` com `class,video_id,user_id` e opcionalmente `video_name`. Use pelo menos três sinalizantes, com todas as classes representadas em treino e teste.
 - Execute `TREINAR-SINAIS.bat`. Instala as dependências de visão, extrai 32 frames por vídeo e guarda features de duas mãos, avalia por sinalizante e gera `models/words.joblib`. O MediaPipe baixa seu detector oficial na primeira extração. O relatório de acurácia é calculado com os dados realmente processados; não há porcentagem predefinida.
-- Abra o endpoint de health de reconhecimento. `models.words.ready: true` indica que o arquivo foi carregado. Vá ao Tradutor, selecione Sinais isolados, ative a câmera e clique em Reconhecer sinal; execute um sinal completo em 3 segundos. Resultados abaixo do limiar são rejeitados. O limiar inicial de 0,60 é heurístico, não probabilidade calibrada de acerto.
+- Abra o endpoint de health de reconhecimento. `models.words.ready: true` indica que o arquivo foi carregado. Vá ao Tradutor, selecione Sinais isolados, ative a câmera e clique em Reconhecer sinal; execute um sinal completo em 3 segundos. Resultados abaixo do limiar são rejeitados. O modelo ajusta o limiar usando sinalizantes reservados para calibração. A pontuação exibida é uma estimativa do classificador.
 - Letras estáticas são opcionais: o coletor administrativo exporta amostras. Use códigos anônimos de pelo menos 3 participantes, salve o JSON em `datasets/letters/letters-export.json`, execute `TREINAR-LETRAS.bat`. J e Z foram excluídos do classificador estático. A área administrativa só aparece para contas com `app_metadata.role=admin`; não utilize `user_metadata` para autorização. O pacote não promove nenhum usuário a administrador.
 
 O modelo analisa mãos e movimento, sem expressão facial e postura corporal; os sinais podem ser ambíguos. Não use o protótipo como único meio de comunicação clínica ou de emergência. Teste e valide com pessoas fluentes em Libras. A câmera mantém as imagens no navegador e envia landmarks à API durante a captura. Não distribua gravações de participantes sem consentimento.
@@ -51,7 +51,9 @@ python -m unittest discover -s tests -v
 
 Em 3 de dezembro de 2026, os 17 testes da suíte passaram. A API em execução consultou o Supabase de produção e retornou 30 sinais e 12 lições publicadas. O Chromium verificou carregamento do MediaPipe, ativação, desligamento e liberação do fluxo de vídeo ao sair da tela, em viewport de 390 px, com uma fonte de vídeo de teste.
 
-Na avaliação do classificador existente, o extrator MediaPipe processou quatro vídeos MINDS-Libras de dois sinalizantes ausentes dos dados de treinamento. A API aceitou os quatro rótulos corretos, dois de **Banheiro** e dois de **Cinco**. O conjunto de teste é pequeno e a avaliação usa extração de vídeos gravados. Uma tentativa de captura no Chromium com um clipe reproduzido pela câmera virtual retornou quadros úteis insuficientes. A demonstração presencial ainda depende de validação com webcam e sinalizantes.
+O modelo foi ajustado com 160 clipes de oito sinalizantes da base MINDS-Libras. Na avaliação, dois desses sinalizantes ficaram fora do treino e da calibração. Foram 29 acertos entre 36 clipes antes da filtragem. Com o limiar de 0,23 e a margem mínima de 0,10, o modelo aceitou 26 clipes, acertou 24 e rejeitou 10. Depois da avaliação, o modelo distribuído foi ajustado com os 160 clipes. A avaliação usa gravações da base e a demonstração presencial ainda depende de validação com webcam.
+
+Para treinar com vídeos locais mais rapidamente, `python scripts/extract_minds_features.py --keyframes` usa o FFmpeg. A extração padrão usa OpenCV. O comando de treino protege o vocabulário atual ao salvar sobre um modelo existente. Use um caminho separado com `--output` para experimentar um subconjunto. O artefato guarda os nomes dos vídeos utilizados. [Revisão da base](https://huggingface.co/datasets/ibmectech/minds-libras-raw/tree/a881a5a4330ec8b00bf6c80618f02fc66345f379)
 
 O projeto é um protótipo acadêmico, não uma versão de produção homologada. Favoritos, feedback e tradução de frases completas continuam como evolução futura.
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 BASE = 'https://huggingface.co/datasets/ibmectech/minds-libras-raw/resolve/main/'
-DEFAULT_CLASSES = ('Banheiro','Cinco','Filho','Vacina')
+DEFAULT_CLASSES = ('all',)
 
 def request(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent':'HAVEN-TCC/5.0'}), timeout=90)

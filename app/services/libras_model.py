@@ -11,7 +11,7 @@ from app.services.libras_features import frame_to_vector, sequence_to_vector
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 MODEL_DIR = Path(os.getenv("HAVEN_MODELS_DIR", str(BACKEND_DIR / "models")))
-DEFAULT_THRESHOLD = float(os.getenv("HAVEN_RECOGNITION_THRESHOLD", "0.60"))
+DEFAULT_THRESHOLD = 0.60
 
 
 @lru_cache(maxsize=4)
@@ -47,7 +47,8 @@ def predict(mode: str, frames: list[dict]) -> dict:
     best_index = int(np.argmax(probabilities))
     label = str(classifier.classes_[best_index])
     confidence = float(probabilities[best_index])
-    threshold = float(os.getenv("HAVEN_RECOGNITION_THRESHOLD", str(DEFAULT_THRESHOLD)))
+    model_threshold = payload.get("threshold", DEFAULT_THRESHOLD)
+    threshold = float(os.getenv("HAVEN_RECOGNITION_THRESHOLD", str(model_threshold)))
     ordered = np.sort(probabilities)
     margin = float(ordered[-1] - ordered[-2]) if len(ordered)>1 else 0.0
     accepted = confidence >= threshold and margin >= 0.10
