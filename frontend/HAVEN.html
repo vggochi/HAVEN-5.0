@@ -2787,10 +2787,16 @@
 
       async function loadProfile() {
         if (!requireAuth()) return;
-        const result = await api('/api/profile/');
-        profileData = result.profile; setAuthUI();
-        const prefs = await api('/api/preferences/');
-        applyPreferences(prefs.preferences || {});
+        const controls = [...$('#profileForm').elements];
+        controls.forEach(control => { control.disabled = true });
+        try {
+          const result = await api('/api/profile/');
+          profileData = result.profile; setAuthUI();
+          const prefs = await api('/api/preferences/');
+          applyPreferences(prefs.preferences || {});
+        } finally {
+          controls.forEach(control => { control.disabled = false });
+        }
       }
       const themeMedia=matchMedia('(prefers-color-scheme: dark)');
       let selectedTheme=localStorage.getItem('haven-theme')||'system';
