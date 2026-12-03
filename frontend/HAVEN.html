@@ -2254,7 +2254,7 @@
                 alt="Logo HAVEN"><span>HAVEN<small>Bem-vindo de volta</small></span></div>
             <h1 id="authTitle">Entre na sua conta</h1>
             <p id="authDescription">Acesse suas ferramentas e continue de onde parou.</p>
-            <form id="authForm">
+            <form id="authForm" aria-describedby="emailConfirmationNotice">
               <div class="field"><label for="authName" id="nameLabel" hidden>Nome</label><input id="authName"
                   autocomplete="name" placeholder="Seu nome" hidden></div>
               <div class="field"><label for="authEmail">E-mail</label><input id="authEmail" type="email"
@@ -2263,7 +2263,7 @@
                   autocomplete="current-password" placeholder="Sua senha" required minlength="8"></div><button
                 class="btn primary" style="width:100%" id="authSubmit">Entrar</button>
             </form>
-            <div class="notice">Sua conta é protegida pelo Supabase Auth. Nunca compartilhe sua senha.</div>
+            <div class="notice" id="emailConfirmationNotice">Para entrar, confirme seu e-mail pelo link enviado no cadastro. Se a mensagem não aparecer na caixa de entrada, confira a pasta de spam.</div>
             <p style="text-align:center"><span id="authSwitchText">Ainda não tem conta?</span> <button
                 class="btn quiet small" id="authSwitch">Criar conta</button></p><button class="btn secondary"
               style="width:100%" data-go="inicio">Voltar ao início</button>
@@ -2728,7 +2728,6 @@
         $('#authSubmit').textContent = signup ? 'Criar conta' : 'Entrar';
         $('#authSwitchText').textContent = signup ? 'Já tem uma conta?' : 'Ainda não tem conta?';
         $('#authSwitch').textContent = signup ? 'Entrar' : 'Criar conta';
-        const authNotice=$('#view-login .notice'); if(authNotice)authNotice.textContent='Sua conta é protegida pelo Supabase Auth. Nunca compartilhe sua senha.';
       }
       $('#authSwitch').addEventListener('click', toggleAuthMode);
       $('#authForm').addEventListener('submit', async e => {
