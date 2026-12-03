@@ -119,3 +119,8 @@ body:before { z-index:-1; opacity:.38; background-image:linear-gradient(#a5bde51
 :root[data-theme="dark"] .confirmation-screen{background:#0b1529}:root[data-theme="dark"] .confirmation-card :is(h1,p){color:var(--ink)}
 :root[data-theme="dark"] .toast{background:#172c4b;color:#f0f5ff;border:1px solid #4b6b99}
 @media(max-width:560px){.catalog-grid{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}.learning-toolbar{align-items:stretch}.learning-toolbar .field{width:100%}.top-actions{gap:5px}.top-actions #themeToggle{padding:8px 10px}.quiz-question{padding:12px}.dialog-head{gap:7px}.haven-dialog{max-height:94dvh}}
+
+/* Preserve the full frame so signs near the edge are visible on vertical displays. */
+@media (pointer: coarse) {
+  #cameraVideo, #cameraOverlay { object-fit: contain; }
+}

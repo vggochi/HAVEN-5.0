@@ -8,6 +8,9 @@ import { drawHandOverlay } from './hand-overlay.js';
   const help = $('cameraHelp'), status = $('cameraStatus');
   if (![video, canvas, box, start, stop, output, help, status].every(Boolean)) return;
   const mode = $('recognitionMode');
+  const facing = $('cameraFacing');
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  let lastDetection = -Infinity;
   const info = $('cameraRecognitionStatus') || help;
   const api = (window.HAVEN_API_URL ?? '').replace(/\/+$/, '');
   const capture = document.createElement('button');
@@ -38,19 +41,28 @@ import { drawHandOverlay } from './hand-overlay.js';
     if (!loading) loading = (async () => {
       const { FilesetResolver, HandLandmarker } = await import('/mediapipe/vision_bundle.mjs');
       const files = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
-      const opts = {baseOptions:{modelAssetPath:'/models/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5};
+      const opts = {baseOptions:{modelAssetPath:'/models/hand_landmarker.task',delegate:mobile ? 'CPU' : 'GPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5};
       try { detector = await HandLandmarker.createFromOptions(files, opts); }
-      catch { opts.baseOptions.delegate='CPU'; detector = await HandLandmarker.createFromOptions(files, opts); }
+      catch { opts.baseOptions.delegate = mobile ? 'GPU' : 'CPU'; detector = await HandLandmarker.createFromOptions(files, opts); }
 
     })().finally(() => { loading = null; });
     await loading;
   }
+  async function fetchRecognition(path, options, timeout) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch(api + path, { ...options, signal: controller.signal });
+      return { response, data: await response.json() };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async function checkModel() {
     const token = generation;
     try {
-      const r = await fetch(api+'/api/recognition/health', {signal:AbortSignal.timeout(5000)});
-      if (!r.ok) throw Error('Rota indisponível');
-      const result = await r.json();
+      const { response, data: result } = await fetchRecognition('/api/recognition/health', {}, 15000);
+      if (!response.ok) throw Error('Rota indisponível');
       if (token !== generation) return;
       health = result;
       const model = health.models?.[selected()];
@@ -64,8 +76,10 @@ import { drawHandOverlay } from './hand-overlay.js';
   async function predict(frames, token, kind) {
     busy = true; capture.disabled = true;
     try {
-      const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind,frames}),signal:AbortSignal.timeout(10000)});
-      const data = await response.json();
+      const { response, data } = await fetchRecognition('/api/recognition/predict', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: kind, frames })
+      }, 15000);
       if (!active || token !== generation || kind !== selected()) return;
       if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Falha na previsão.');
       if (!data.accepted || !data.label) { info.textContent = 'Sinal não identificado. Retire as mãos e tente novamente.'; return; }
@@ -77,11 +91,13 @@ import { drawHandOverlay } from './hand-overlay.js';
   }
   function loop() {
     if (!active) return;
-    if (!video.srcObject || !video.srcObject.getVideoTracks().some(t=>t.readyState==='live')) { end(); return; }
-    if (video.readyState >= 2 && last !== video.currentTime) {
+    if (!video.srcObject || !video.srcObject.getVideoTracks().some(t=>t.readyState==='live')) { window.havenTranslatorCameraStop(); return; }
+    const now = performance.now();
+    if (video.readyState >= 2 && last !== video.currentTime && now - lastDetection >= 65) {
+      lastDetection = now;
       last = video.currentTime;
       try {
-        const now = performance.now(), result = detector.detectForVideo(video, now);
+        const result = detector.detectForVideo(video, now);
         if(canvas.width!==video.videoWidth || canvas.height!==video.videoHeight){ canvas.width=video.videoWidth; canvas.height=video.videoHeight; }
         ctx.clearRect(0,0,canvas.width,canvas.height);
         const hands = (result.landmarks || []).map((points,i)=>({handedness:result.handedness?.[i]?.[0]?.categoryName || 'Unknown',landmarks:points.map(({x,y,z})=>({x,y,z}))}));
@@ -107,7 +123,7 @@ import { drawHandOverlay } from './hand-overlay.js';
     if (active || !video.srcObject) return;
     const token = ++generation;
     active=true; info.textContent='Carregando detector de mãos…';
-    try { await load(); if (!active || token!==generation) return; last=-1; await checkModel(); if(active && token===generation) loop(); }
+    try { await load(); if (!active || token!==generation) return; last=-1; lastDetection=-Infinity; await checkModel(); if(active && token===generation) loop(); }
     catch(e){ if(token===generation){ window.havenTranslatorCameraStop(); info.textContent='Detector indisponível: '+e.message; } }
   }
   function beginCapture() {
@@ -125,8 +141,12 @@ import { drawHandOverlay } from './hand-overlay.js';
     if(starting || active || ownStream) return;
     starting=true; const id=++requestId; start.disabled=true; stop.disabled=false;
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw Error('Abra o HAVEN pelo endereço localhost ou HTTPS.');
-      const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+      if (!window.isSecureContext) throw Error('Abra o HAVEN pelo endereço HTTPS.');
+      if (!navigator.mediaDevices?.getUserMedia) throw Error('Abra o HAVEN diretamente no Safari ou Chrome.');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing?.value || 'user' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 30 } },
+        audio: false
+      });
       if(id!==requestId){ stream.getTracks().forEach(t=>t.stop()); return; }
       ownStream=stream; video.srcObject=stream;
       stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
@@ -135,10 +155,22 @@ import { drawHandOverlay } from './hand-overlay.js';
       await video.play(); if(id!==requestId) return;
       box.classList.add('on'); status.textContent='Ativa'; help.textContent='A imagem permanece no navegador; somente os landmarks são enviados durante a captura.';
       await attach();
-    } catch(e){ if(id===requestId){ window.havenTranslatorCameraStop(); info.textContent='Não foi possível iniciar a câmera: '+e.message; } }
+    } catch(e){ if(id===requestId){ window.havenTranslatorCameraStop(); info.textContent = ({
+        NotAllowedError: 'Permita o acesso à câmera nas configurações deste site e tente novamente.',
+        NotFoundError: 'Nenhuma câmera foi encontrada neste dispositivo.',
+        NotReadableError: 'Não deu para acessar a câmera. Feche outros apps que a estejam usando e tente novamente.'
+      })[e.name] || 'Não foi possível iniciar a câmera: ' + e.message; } }
     finally { if(id===requestId) starting=false; }
   };
   window.havenTranslatorCameraStop=()=>{ requestId++; starting=false; end(); ownStream?.getTracks().forEach(t=>t.stop()); ownStream=null; video.srcObject=null; box.classList.remove('on'); start.disabled=false; stop.disabled=true; status.textContent='Desativada'; info.textContent='Câmera desligada.'; };
+  facing?.addEventListener('change', () => {
+    if (!ownStream && !starting) return;
+    window.havenTranslatorCameraStop();
+    window.havenTranslatorCameraStart();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && (ownStream || starting)) window.havenTranslatorCameraStop();
+  });
   window.addEventListener('pagehide',()=>window.havenTranslatorCameraStop());
   if(video.srcObject) attach();
 })();

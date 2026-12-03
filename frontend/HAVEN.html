@@ -5,8 +5,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101c35">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="Logo.png?v=3">
-  <link rel="apple-touch-icon" href="Logo.png">
+  <link rel="apple-touch-icon" href="/assets/app-icon-192.png">
   <title>HAVEN — comunicação sem barreiras</title>
   <style>
     :root {
@@ -2163,7 +2164,7 @@
 
   </style>
   <script>try{const t=localStorage.getItem('haven-theme')||'system';document.documentElement.dataset.theme=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'}catch{}</script>
-  <link rel="stylesheet" href="haven-visual.css?v=4">
+  <link rel="stylesheet" href="haven-visual.css?v=5">
 </head>
 
 <body>
@@ -2201,6 +2202,7 @@
                 acessível no seu dia a dia.</p>
               <div class="actions"><button class="btn primary" data-go="tradutor">Abrir tradutor
                   <span>→</span></button><button class="btn secondary" data-go="aprendizado">Começar a aprender</button>
+                <button class="btn secondary" type="button" id="installApp" hidden>Instalar aplicativo</button>
               </div>
             </div>
             <div class="hero-art" aria-hidden="true">
@@ -2290,6 +2292,10 @@
                   <p>Permita o acesso à câmera para visualizar a imagem.</p>
                 </div><span class="camera-tag">PRÉVIA LOCAL · PRIVACIDADE</span>
                 <div class="haven-camera-hud" aria-hidden="true"><span id="handHudStatus">CÂMERA OFF</span><span id="handHudCount">00 MÃOS · 00 PONTOS</span></div>
+              </div>
+              <div class="field" style="margin-top:14px">
+                <label for="cameraFacing">Câmera do dispositivo</label>
+                <select id="cameraFacing"><option value="user">Frontal</option><option value="environment">Traseira</option></select>
               </div>
               <div class="actions" style="margin-top:14px"><button class="btn primary" id="cameraStart">Ativar
                   câmera</button><button class="btn secondary" id="cameraStop" disabled>Desativar</button></div>
@@ -3434,8 +3440,14 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=5"></script>
+  <script type="module" src="camera-module.js?v=6"></script>
 
+  <dialog class="haven-dialog" id="installInstructions" aria-labelledby="installTitle">
+    <h2 id="installTitle">Instalar o HAVEN no iPhone ou iPad</h2>
+    <p>No Safari, toque em <strong>Compartilhar</strong>, depois em <strong>Adicionar à Tela de Início</strong>.</p>
+    <form method="dialog"><button class="btn secondary">Fechar</button></form>
+  </dialog>
+  <script src="/install-app.js" defer></script>
 </body>
 
 </html>
