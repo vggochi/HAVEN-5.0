@@ -49,6 +49,10 @@ A suíte em `tests/` cobre a API com respostas controladas e contratos de infer�
 python -m unittest discover -s tests -v
 ```
 
+Em 3 de dezembro de 2026, os 17 testes da suíte passaram. A API em execução consultou o Supabase de produção e retornou 30 sinais e 12 lições publicadas. O Chromium verificou carregamento do MediaPipe, ativação, desligamento e liberação do fluxo de vídeo ao sair da tela, em viewport de 390 px, com uma fonte de vídeo de teste.
+
+Na avaliação do classificador existente, o extrator MediaPipe processou quatro vídeos MINDS-Libras de dois sinalizantes ausentes dos dados de treinamento. A API aceitou os quatro rótulos corretos, dois de **Banheiro** e dois de **Cinco**. O conjunto de teste é pequeno e a avaliação usa extração de vídeos gravados. Uma tentativa de captura no Chromium com um clipe reproduzido pela câmera virtual retornou quadros úteis insuficientes. A demonstração presencial ainda depende de validação com webcam e sinalizantes.
+
 O projeto é um protótipo acadêmico, não uma versão de produção homologada. Favoritos, feedback e tradução de frases completas continuam como evolução futura.
 
 ## 6. Aprendizado interativo e modo escuro
