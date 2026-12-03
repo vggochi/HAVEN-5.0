@@ -2264,6 +2264,8 @@
                 class="btn primary" style="width:100%" id="authSubmit">Entrar</button>
             </form>
             <div class="notice" id="emailConfirmationNotice">Para entrar, confirme seu e-mail pelo link enviado no cadastro. Se a mensagem não aparecer na caixa de entrada, confira a pasta de spam.</div>
+            <button class="btn secondary small" type="button" id="resendConfirmation" style="width:100%">Reenviar e-mail de confirmação</button>
+            <p class="subtle" id="resendConfirmationStatus" role="status"></p>
             <p style="text-align:center"><span id="authSwitchText">Ainda não tem conta?</span> <button
                 class="btn quiet small" id="authSwitch">Criar conta</button></p><button class="btn secondary"
               style="width:100%" data-go="inicio">Voltar ao início</button>
@@ -2608,7 +2610,7 @@
 
         const message = result.data?.detail || result.data?.message || 'Erro ao comunicar com a API.';
         const messageText = typeof message === 'string' ? message : JSON.stringify(message);
-        const isAuthRoute = ['/api/auth/login', '/api/auth/register', '/api/auth/refresh'].includes(path);
+        const isAuthRoute = ['/api/auth/login', '/api/auth/register', '/api/auth/refresh', '/api/auth/resend-confirmation'].includes(path);
         const expiredToken = result.response.status === 401 ||
           (result.response.status === 403 && /invalid jwt|token is expired|jwt expired|token expired/i.test(messageText));
 
@@ -2730,6 +2732,24 @@
         $('#authSwitch').textContent = signup ? 'Entrar' : 'Criar conta';
       }
       $('#authSwitch').addEventListener('click', toggleAuthMode);
+      $('#resendConfirmation').addEventListener('click', async e => {
+        const button = e.currentTarget;
+        const email = $('#authEmail');
+        const status = $('#resendConfirmationStatus');
+        if (!email.reportValidity()) return;
+        button.disabled = true;
+        status.textContent = 'Solicitando reenvio…';
+        try {
+          const result = await api('/api/auth/resend-confirmation', {
+            method: 'POST', body: JSON.stringify({ email: email.value.trim() })
+          });
+          status.textContent = result.message;
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
       $('#authForm').addEventListener('submit', async e => {
         e.preventDefault();
         const email = $('#authEmail').value.trim(), password = $('#authPassword').value;

@@ -83,3 +83,9 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 Configure em `.env` a chave publishable do projeto Supabase. O instalador do navegador verifica a integridade da versão fixada do MediaPipe e instala o JavaScript e o WASM que o próprio HAVEN serve.
 
 O Blueprint `render.yaml` define um serviço que serve a interface e a API na mesma origem. Informe `SUPABASE_PUBLISHABLE_KEY` no Render. O endereço padrão para redirecionamento de cadastro vem de `RENDER_EXTERNAL_URL`; configure `FRONTEND_URL` se usar um domínio próprio. Cadastre a URL pública com `/?confirmed=1` entre as URLs de redirecionamento permitidas no Supabase.
+
+### E-mail de confirmação
+
+O botão **Reenviar e-mail de confirmação** usa o endereço informado na tela de login. O Supabase envia o link quando há uma confirmação pendente para o endereço.
+
+No Supabase, configure um [provedor SMTP próprio](https://supabase.com/docs/guides/auth/auth-smtp) para enviar a pessoas fora da equipe do projeto. Depois, em **Authentication → Email Templates → Confirm signup**, use o assunto **Confirme seu e-mail no HAVEN** e cole o conteúdo de [confirmation.html](supabase/templates/confirmation.html). Mantenha o marcador `{{ .ConfirmationURL }}` e confira a URL de redirecionamento de produção na lista permitida. O modelo carrega a logo pela URL pública do HAVEN.

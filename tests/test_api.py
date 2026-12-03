@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import AsyncMock, patch
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from main import app
 from app.security import get_current_user
@@ -30,6 +31,33 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.client.post('/api/recognition/predict',json={'mode':'words','frames':[{'hands':[]}]}).status_code,503)
     def test_invalid_landmarks(self):
         self.assertEqual(self.client.post('/api/recognition/predict',json={'mode':'words','frames':[{'hands':[{'landmarks':[]}]}]}).status_code,422)
+    def test_resend_confirmation_uses_signup_and_configured_redirect(self):
+        with patch('app.routes.auth.FRONTEND_URL', 'https://haven.example.com'), patch(
+            'app.routes.auth.supabase_request', new_callable=AsyncMock
+        ) as request:
+            r = self.client.post('/api/auth/resend-confirmation', json={
+                'email': 'aluno@example.com', 'redirect_to': 'https://ignored.example.com',
+            })
+            self.assertEqual(r.status_code, 200)
+            self.assertIn('Se houver', r.json()['message'])
+            request.assert_awaited_once_with(
+                'POST',
+                '/auth/v1/resend?redirect_to=https%3A%2F%2Fhaven.example.com%2F%3Fconfirmed%3D1',
+                json={'type': 'signup', 'email': 'aluno@example.com'},
+            )
+
+    def test_resend_confirmation_handles_rate_limit(self):
+        with patch('app.routes.auth.supabase_request', new=AsyncMock(
+            side_effect=HTTPException(429, 'provider rate limit')
+        )) as request:
+            self.assertEqual(self.client.post(
+                '/api/auth/resend-confirmation', json={'email': 'invalid'}
+            ).status_code, 422)
+            request.assert_not_awaited()
+            r = self.client.post('/api/auth/resend-confirmation', json={'email': 'aluno@example.com'})
+            self.assertEqual(r.status_code, 429)
+            self.assertIn('Aguarde', r.json()['detail'])
+
     def test_auth_refresh(self):
         with patch('app.routes.auth.supabase_request',new=AsyncMock(return_value={'access_token':'test-access','refresh_token':'test-refresh'})) as request:
             response=self.client.post('/api/auth/refresh',json={'refresh_token':'old'})

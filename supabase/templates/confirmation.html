@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirme seu e-mail no HAVEN</title>
+</head>
+<body style="margin:0;background:#eef3fd;color:#101c35;font-family:Arial,sans-serif">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+    <tr><td align="center" style="padding:32px 16px">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:550px;background:#fff;border:1px solid #d5e3f8;border-radius:18px">
+        <tr><td style="padding:28px 28px 8px">
+          <img src="https://haven-5-0-1.onrender.com/Logo.png" width="56" alt="" style="display:block;border:0">
+          <p style="margin:10px 0;font-size:18px;font-weight:bold">HAVEN</p>
+        </td></tr>
+        <tr><td style="padding:4px 28px 28px">
+          <h1 style="margin:0 0 14px;font-size:28px;line-height:1.25">Confirme seu e-mail</h1>
+          <p style="font-size:16px;line-height:1.6">Boas-vindas ao HAVEN! Use o botão abaixo para confirmar seu endereço e concluir o cadastro.</p>
+          <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0">
+            <tr><td bgcolor="#1757ce" style="border-radius:10px">
+              <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:15px 24px;border:1px solid #1757ce;border-radius:10px;color:#fff;text-decoration:none;font-size:16px;font-weight:bold">Confirmar meu e-mail</a>
+            </td></tr>
+          </table>
+          <p style="font-size:14px;line-height:1.6;color:#465b7c">Se o botão não abrir, use <a href="{{ .ConfirmationURL }}" style="color:#174ba8">este link para confirmar</a>. Se você não criou uma conta no HAVEN, pode ignorar esta mensagem.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
