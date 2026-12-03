@@ -11,7 +11,13 @@ app.add_middleware(CORSMiddleware,allow_origins=list(set([FRONTEND_URL,'http://l
 async def health():
     return {'success':True,'status':'online','service':'HAVEN API','supabase_configured':bool(SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY and 'COLE_' not in SUPABASE_PUBLISHABLE_KEY)}
 for module in (auth,profile,preferences,translations,lessons,progress,dashboard,recognition): app.include_router(module.router)
-FRONTEND=Path(__file__).resolve().parents[1]/'frontend'
+FRONTEND=Path(__file__).resolve().parent / 'frontend'
 @app.get('/',include_in_schema=False)
 async def home(): return FileResponse(FRONTEND/'HAVEN.html')
+@app.get('/models/hand_landmarker.task', include_in_schema=False)
+async def hand_detector():
+    return FileResponse(FRONTEND.parent / 'models' / 'hand_landmarker.task',
+                        media_type='application/octet-stream')
+
+
 app.mount('/',StaticFiles(directory=FRONTEND,html=True),name='frontend')

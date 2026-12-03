@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: haven-tcc
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python scripts/install_browser_assets.py
+    startCommand: uvicorn main:app --host 0.0.0.0 --port "$PORT"
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.14"
+      - key: SUPABASE_URL
+        value: https://tmowextxkdzerbqszvez.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false

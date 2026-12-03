@@ -2518,11 +2518,11 @@
   <script>
     (() => {
       'use strict';
-      const API_BASE = (window.HAVEN_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+      const API_BASE = (window.HAVEN_API_URL ?? '').replace(/\/+$/, '');
       const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
       const get = (k, d = null) => { try { return JSON.parse(localStorage.getItem('haven.' + k)) ?? d } catch { return d } };
       const put = (k, v) => localStorage.setItem('haven.' + k, JSON.stringify(v));
-      let cameraStream = null, recognition = null, signup = false, toastTimer = null;
+      let recognition = null, signup = false, toastTimer = null;
       let currentUser = null, profileData = null, lessons = [], translations = [], progress = [];
 
       function notify(msg) {
@@ -2598,7 +2598,7 @@
           try {
             response = await fetch(API_BASE + path, { ...options, headers });
           } catch (error) {
-            throw new Error('Não foi possível conectar à HAVEN API. Verifique se o backend está iniciado em ' + API_BASE + '.');
+            throw new Error('Não foi possível conectar à HAVEN API. Verifique se o backend está iniciado em ' + (API_BASE || location.origin) + '.');
           }
           return { response, data: await readApiResponse(response) };
         };
@@ -2659,6 +2659,7 @@
         if (id === 'texto') loadCatalog();
         if (id === 'perfil') loadProfile().catch(e => notify(e.message));
         if (id !== 'tradutor') window.havenTranslatorCameraStop?.();
+        if (id !== 'admin') window.havenAdminCameraStop?.();
         if (id === 'admin') window.havenAdminRefresh?.();
         if (id === 'inicio') loadDashboard().catch(() => { });
       }
@@ -3137,7 +3138,6 @@ const directVideos = words.filter(w =>
   </script>
 
   <script type="module">
-    import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
     import { drawHandOverlay } from './hand-overlay.js';
 
     (() => {
@@ -3152,7 +3152,7 @@ const directVideos = words.filter(w =>
       const help = $('#adminCameraHelp');
       const recordStatus = $('#recordStatus');
       const labelSelect = $('#sampleLabel');
-      let stream = null, landmarker = null, raf = 0, lastVideoTime = -1;
+      let stream = null, landmarker = null, raf = 0, lastVideoTime = -1, cameraRequest = 0;
       let recording = false, recordingFrames = [], nextFrameAt = 0, recordingTimer = null;
       const DB_NAME = 'haven-sign-dataset';
       const STORE = 'samples';
@@ -3228,15 +3228,18 @@ function drawResult(result) {
       let recordingStartedAt = 0;
       async function startCamera() {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Câmera indisponível. Abra pelo localhost ou HTTPS.');
+        const request = ++cameraRequest;
         startButton.disabled = true;
+        stopButton.disabled = false;
         help.textContent = 'Carregando detector de mãos…';
         status.textContent = 'Carregando';
         try {
           if (!landmarker) {
-            const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
+            const { FilesetResolver, HandLandmarker } = await import('/mediapipe/vision_bundle.mjs');
+            const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
             const modelOptions = {
               baseOptions: {
-                modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+                modelAssetPath: '/models/hand_landmarker.task',
                 delegate: 'GPU'
               },
               runningMode: 'VIDEO', numHands: 2,
@@ -3251,9 +3254,19 @@ function drawResult(result) {
               landmarker = await HandLandmarker.createFromOptions(vision, modelOptions);
             }
           }
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+          if (request !== cameraRequest) return;
+          const incoming = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+          if (request !== cameraRequest) {
+            incoming.getTracks().forEach(track => track.stop());
+            return;
+          }
+          stream = incoming;
+          for (const track of incoming.getVideoTracks()) {
+            track.addEventListener('ended', () => { if (stream === incoming) stopCamera(); });
+          }
           video.srcObject = stream;
           await video.play();
+          if (request !== cameraRequest) return;
           $('#adminCameraBox').classList.add('on');
           status.textContent = 'Detectando mãos';
           help.textContent = 'Detector ativo. Posicione uma ou duas mãos no enquadramento.';
@@ -3264,15 +3277,17 @@ function drawResult(result) {
           frameLoop();
           updateRecordButton();
         } catch (error) {
-          stream?.getTracks().forEach(track => track.stop()); stream = null;
+          if (request !== cameraRequest) return;
+          stopCamera();
           status.textContent = 'Indisponível';
-          startButton.disabled = false;
           help.textContent = error.message || 'Não foi possível carregar o detector ou acessar a câmera.';
           throw error;
         }
       }
       function stopCamera() {
+        cameraRequest++;
         recording = false;
+        recordButton.textContent = '● Gravar amostra';
         clearTimeout(recordingTimer);
         cancelAnimationFrame(raf);
         stream?.getTracks().forEach(track => track.stop());
@@ -3355,7 +3370,8 @@ function drawResult(result) {
       $('#exportSamples').addEventListener('click', () => exportSamples().catch(error => { recordStatus.textContent = error.message; }));
       window.havenAdminRefresh = refreshSamples;
       refreshSamples();
-      window.addEventListener('beforeunload', stopCamera);
+      window.havenAdminCameraStop = stopCamera;
+      window.addEventListener('pagehide', stopCamera);
     })();
   </script>
 

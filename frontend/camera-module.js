@@ -1,5 +1,3 @@
-import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
-
 import { drawHandOverlay } from './hand-overlay.js';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
@@ -11,7 +9,7 @@ import { drawHandOverlay } from './hand-overlay.js';
   if (![video, canvas, box, start, stop, output, help, status].every(Boolean)) return;
   const mode = $('recognitionMode');
   const info = $('cameraRecognitionStatus') || help;
-  const api = (window.HAVEN_API_URL || (location.port === '8000' ? location.origin : 'http://127.0.0.1:8000')).replace(/\/+$/, '');
+  const api = (window.HAVEN_API_URL ?? '').replace(/\/+$/, '');
   const capture = document.createElement('button');
   capture.type = 'button'; capture.className = 'btn secondary';
   capture.textContent = 'Reconhecer sinal'; capture.disabled = true;
@@ -38,8 +36,9 @@ import { drawHandOverlay } from './hand-overlay.js';
   async function load() {
     if (detector) return;
     if (!loading) loading = (async () => {
-      const files = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
-      const opts = {baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5};
+      const { FilesetResolver, HandLandmarker } = await import('/mediapipe/vision_bundle.mjs');
+      const files = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+      const opts = {baseOptions:{modelAssetPath:'/models/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5};
       try { detector = await HandLandmarker.createFromOptions(files, opts); }
       catch { opts.baseOptions.delegate='CPU'; detector = await HandLandmarker.createFromOptions(files, opts); }
 
@@ -47,16 +46,20 @@ import { drawHandOverlay } from './hand-overlay.js';
     await loading;
   }
   async function checkModel() {
+    const token = generation;
     try {
       const r = await fetch(api+'/api/recognition/health', {signal:AbortSignal.timeout(5000)});
       if (!r.ok) throw Error('Rota indisponível');
-      health = await r.json();
+      const result = await r.json();
+      if (token !== generation) return;
+      health = result;
       const model = health.models?.[selected()];
       lastHealth=performance.now();
+      if (!active) return;
       info.textContent = model?.ready ? `IA disponível: ${model.classes.length} classes. ${auto.checked?'Mostre as mãos e faça um sinal completo.':'Clique em Reconhecer sinal.'}` : 'Modelo não treinado. Execute ATIVAR-RECONHECIMENTO.bat na pasta do HAVEN (ou TREINAR-LETRAS.bat para letras).';
       vocabulary.textContent = model?.ready ? 'Vocabulário treinado: '+model.classes.join(' · ') : 'O desenho das mãos não significa que o modelo de Libras esteja disponível.';
       capture.disabled = !active || !model?.ready || busy || !!recording;
-    } catch { lastHealth=performance.now(); health = null; info.textContent = 'API de reconhecimento indisponível. Confira o FastAPI.'; capture.disabled = true; }
+    } catch { if (token !== generation) return; lastHealth=performance.now(); health = null; info.textContent = 'API de reconhecimento indisponível. Confira o FastAPI.'; capture.disabled = true; }
   }
   async function predict(frames, token, kind) {
     busy = true; capture.disabled = true;
@@ -95,7 +98,7 @@ import { drawHandOverlay } from './hand-overlay.js';
           const clip = recording; recording = null; setProgress(100,false);
           predict(clip.frames.slice(0,64),generation,clip.kind);
         }
-      } catch(e) { info.textContent='Erro no detector: '+e.message; }
+      } catch(e) { window.havenTranslatorCameraStop(); info.textContent='Erro no detector: '+e.message; return; }
     }
     raf=requestAnimationFrame(loop);
   }
@@ -126,6 +129,9 @@ import { drawHandOverlay } from './hand-overlay.js';
       const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
       if(id!==requestId){ stream.getTracks().forEach(t=>t.stop()); return; }
       ownStream=stream; video.srcObject=stream;
+      stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
+        if (ownStream === stream) window.havenTranslatorCameraStop();
+      }));
       await video.play(); if(id!==requestId) return;
       box.classList.add('on'); status.textContent='Ativa'; help.textContent='A imagem permanece no navegador; somente os landmarks são enviados durante a captura.';
       await attach();

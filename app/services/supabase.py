@@ -4,7 +4,7 @@ from app.config import SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
 
 async def supabase_request(method, path, token=None, params=None, json=None, prefer=None):
     if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY or 'COLE_' in SUPABASE_PUBLISHABLE_KEY:
-        raise HTTPException(503, 'Configure SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY em backend/.env.')
+        raise HTTPException(503, 'Configure SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY no arquivo .env da raiz.')
     headers = {'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
