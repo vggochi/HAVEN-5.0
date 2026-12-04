@@ -2291,7 +2291,7 @@
               </div>
               <div class="actions" style="margin-top:14px"><button class="btn primary" id="cameraStart">Ativar
                   câmera</button><button class="btn secondary" id="cameraStop" disabled>Desativar</button></div>
-              <div class="field" style="margin-top:12px"><label for="recognitionMode">Modo de reconhecimento</label><select id="recognitionMode"><option value="words">Sinais isolados (palavras)</option><option value="letters">Letras estáticas</option><option value="phrases">Frases (sinais em sequência)</option><option value="sentences">Frases completas (experimental)</option></select></div><p class="subtle" id="cameraHelp">O detector de mãos será carregado ao ativar a câmera.</p>
+              <div class="field" style="margin-top:12px"><label for="recognitionMode">Modo de reconhecimento</label><select id="recognitionMode"><option value="words">Sinais isolados (palavras)</option><option value="letters">Letras — alfabeto manual (soletração)</option><option value="phrases">Frases (sinais em sequência)</option><option value="sentences">Frases completas (experimental)</option></select></div><p class="subtle" id="cameraHelp">O detector de mãos será carregado ao ativar a câmera.</p>
               <div class="haven-capture-progress" id="captureProgress" hidden aria-hidden="true"><i></i></div>
               <div class="admin-note" id="cameraRecognitionStatus" role="status" aria-live="polite" style="margin-top:10px">Detecção ainda não iniciada. O reconhecimento de letras/sinais depende do classificador treinado.</div>
             </div>
@@ -3380,7 +3380,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=14"></script>
+  <script type="module" src="camera-module.js?v=15"></script>
 
 </body>
 
