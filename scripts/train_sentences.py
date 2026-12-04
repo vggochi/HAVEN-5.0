@@ -18,7 +18,7 @@ import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from sklearn.model_selection import GroupShuffleSplit
-from app.services.libras_features import sequence_to_vector
+from app.services.libras_features import multimodal_sequence, multimodal_usable
 
 N_FRAMES = 64
 
@@ -39,9 +39,9 @@ def main():
         signer = str(sample.get("contributor_code") or "").strip()
         frames = sample.get("frames") or []
         visible = [i for i,f in enumerate(frames) if f.get("hands")]
-        if not label or not signer or len(visible) < 20:
+        if not label or not signer or not multimodal_usable(frames):
             continue
-        X.append(sequence_to_vector(frames[visible[0]:visible[-1]+1], N_FRAMES))
+        X.append(multimodal_sequence(frames, N_FRAMES).ravel())
         y.append(label)
         groups.append(signer)
     if len(set(y)) < 2 or len(set(groups)) < 4:
@@ -69,14 +69,14 @@ def main():
               "classification_report":classification_report(y[te],predictions,output_dict=True,zero_division=0),
               "labels":labels,"confusion_matrix":confusion_matrix(y[te],predictions,labels=labels).tolist(),
               "counts":counts,"test_signers":sorted(set(groups[te])),
-              "limitation":"Closed vocabulary; hands only; no open-vocabulary fluent translation."}
+              "limitation":"Closed vocabulary; hands, face and pose; no open-vocabulary fluent translation."}
     report_path=Path(args.report)
     report_path.parent.mkdir(parents=True,exist_ok=True)
     report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     model=classifier().fit(X,y)
     output=Path(args.output)
     output.parent.mkdir(parents=True,exist_ok=True)
-    joblib.dump({"model":model,"mode":"sentences","frames":N_FRAMES,"feature_version":1,"classes":list(model.classes_)},output)
+    joblib.dump({"model":model,"mode":"sentences","frames":N_FRAMES,"feature_version":2,"classes":list(model.classes_)},output)
     print(json.dumps(report,ensure_ascii=False))
     print("Modelo candidato salvo; valide com pessoas e frases desconhecidas antes de publicar.")
 
