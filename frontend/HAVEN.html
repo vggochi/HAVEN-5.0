@@ -3195,7 +3195,7 @@ const directVideos = words.filter(w =>
         });
       }
       function updateRecordButton() {
-        recordButton.disabled = !landmarker || !stream || !labelSelect.value || recording;
+        recordButton.disabled = !landmarker || !stream || !labelSelect.value || !$('#sampleConsent').checked || recording;
       }
       function setCanvasSize() {
         if (!video.videoWidth || !video.videoHeight) return;
@@ -3294,7 +3294,7 @@ function drawResult(result) {
         nextFrameAt = recordingStartedAt;
         recordButton.disabled = true;
         recordButton.textContent = 'Gravando…';
-        recordStatus.textContent = 'Mantenha o sinal estável por 3 segundos.';
+        recordStatus.textContent = ['J','Z'].includes(labelSelect.value) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha o sinal estável por 3 segundos.';
         recordingTimer = setTimeout(async () => {
           recording = false;
           recordButton.textContent = '● Gravar amostra';
@@ -3368,7 +3368,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=5"></script>
+  <script type="module" src="camera-module.js?v=6"></script>
 
 </body>
 
