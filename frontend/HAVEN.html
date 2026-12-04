@@ -2413,7 +2413,7 @@
             </div>
             <div class="card">
               <h2 class="section-title">Nova amostra</h2>
-              <div class="field"><label for="sampleCategory">Categoria</label><select id="sampleCategory"><option value="alfabeto_manual">Alfabeto manual</option><option value="palavras">Sinais individuais</option></select></div>
+              <div class="field"><label for="sampleCategory">Categoria</label><select id="sampleCategory"><option value="alfabeto_manual">Alfabeto manual</option><option value="palavras">Sinais individuais</option><option value="frases_completas">Frases completas</option></select></div>
               <div class="field"><label for="sampleLabel">Qual sinal está sendo feito?</label><select id="sampleLabel"><option value="">Selecione uma letra</option></select></div>
               <div class="field"><label for="sampleContributor">Código do participante (opcional)</label><input id="sampleContributor" maxlength="60" placeholder="Ex.: participante-01"></div>
               <div class="field"><label style="display:flex;align-items:flex-start;gap:9px;font-weight:600"><input id="sampleConsent" type="checkbox" style="width:auto;margin-top:3px"> Confirmo que o participante autorizou a gravação desta amostra para pesquisa e desenvolvimento do HAVEN.</label></div>
@@ -3146,6 +3146,7 @@ const directVideos = words.filter(w =>
   <script type="module">
     import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
     import { drawHandOverlay } from './hand-overlay.js';
+    import { loadMultimodal } from './multimodal.js';
 
     (() => {
       const $ = (selector) => document.querySelector(selector);
@@ -3166,7 +3167,9 @@ const directVideos = words.filter(w =>
       const labels = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
       const wordLabels=['Eu','Querer','Água','Banheiro','Ajuda','Obrigado','Olá','Cinco','Filho','Vacina','Precisar','Estar','Bem','Não','Ir','Gostar','Você','Nós','Ter','Comer','Beber','Comida','Café','Escola','Casa','Trabalho','Libras','Entender','Falar','Poder','Ajudar'];
-      function updateLabels(){labelSelect.replaceChildren(new Option('Selecione um sinal',''));const words=$('#sampleCategory').value==='palavras';for(const label of words?wordLabels:labels)labelSelect.add(new Option(words?label:'Letra '+label,label));updateRecordButton();}
+      const sentenceLabels=['Eu quero água.','Eu quero ajuda.','Eu vou à escola.','Eu preciso de ajuda.','Eu estou bem.','Eu vou ao banheiro.'];
+      let sentenceDetector=null, sentenceCapture=false, preparingCapture=false;
+      function updateLabels(){labelSelect.replaceChildren(new Option('Selecione um sinal',''));const cat=$('#sampleCategory').value;for(const label of cat==='frases_completas'?sentenceLabels:cat==='palavras'?wordLabels:labels)labelSelect.add(new Option(cat==='alfabeto_manual'?'Letra '+label:label,label));updateRecordButton();}
       labels.forEach(letter => {
         const option = document.createElement('option');
         option.value = letter;
@@ -3204,7 +3207,7 @@ const directVideos = words.filter(w =>
         });
       }
       function updateRecordButton() {
-        recordButton.disabled = !landmarker || !stream || !labelSelect.value || !$('#sampleConsent').checked || recording;
+        recordButton.disabled = !landmarker || !stream || !labelSelect.value || !$('#sampleConsent').checked || recording || preparingCapture;
       }
       function setCanvasSize() {
         if (!video.videoWidth || !video.videoHeight) return;
@@ -3228,8 +3231,8 @@ function drawResult(result) {
               handedness: result.handedness?.[index]?.[0]?.categoryName || 'Unknown',
               landmarks: points.map(point => ({ x: point.x, y: point.y, z: point.z }))
             }));
-            if (hands.length) recordingFrames.push({ elapsed_ms: Math.round(performance.now() - recordingStartedAt), hands });
-            nextFrameAt = performance.now() + 50;
+            if(sentenceCapture){try{recordingFrames.push({elapsed_ms:Math.round(performance.now()-recordingStartedAt),hands,...sentenceDetector.detect(video,performance.now())});}catch(error){recordStatus.textContent='Falha na captura de rosto e corpo: '+error.message;}}else if (hands.length) recordingFrames.push({ elapsed_ms: Math.round(performance.now() - recordingStartedAt), hands });
+            nextFrameAt = performance.now() + (sentenceCapture?80:50);
           }
         }
         raf = requestAnimationFrame(frameLoop);
@@ -3296,20 +3299,23 @@ function drawResult(result) {
         updateRecordButton();
       }
       async function beginRecording() {
-        if (!labelSelect.value || !$('#sampleConsent').checked || !landmarker || !stream || recording) return;
+        if (!labelSelect.value || !$('#sampleConsent').checked || !landmarker || !stream || recording || preparingCapture) return;
         const capturedLabel=labelSelect.value, capturedCategory=$('#sampleCategory').value, capturedContributor=$('#sampleContributor').value.trim()||null;
+        sentenceCapture=capturedCategory==='frases_completas';
+        if(sentenceCapture){if(!capturedContributor){recordStatus.textContent='Informe um código anônimo de participante para validar o modelo de frases.';return;}const currentStream=stream;preparingCapture=true;updateRecordButton();recordStatus.textContent='Carregando detectores de rosto e corpo…';try{sentenceDetector=await loadMultimodal();}catch(error){recordStatus.textContent='Não foi possível carregar os detectores: '+error.message;return;}finally{preparingCapture=false;updateRecordButton();}if(!stream||stream!==currentStream||!$('#sampleConsent').checked)return;}
         recordingFrames = [];
         recording = true;
         recordingStartedAt = performance.now();
         nextFrameAt = recordingStartedAt;
         recordButton.disabled = true;
         recordButton.textContent = 'Gravando…';
-        const duration=capturedCategory==='palavras'?4500:3000;
-        recordStatus.textContent = capturedCategory==='palavras'?'Execute o sinal completo uma vez, do início ao fim, em até 4,5 segundos.': ['J','Z'].includes(capturedLabel) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha a letra estável por 3 segundos.';
+        const duration=sentenceCapture?9000:capturedCategory==='palavras'?4500:3000;
+        recordStatus.textContent = sentenceCapture?'Execute a frase inteira uma vez, em até 9 segundos, mantendo rosto, tronco e mãos visíveis.':capturedCategory==='palavras'?'Execute o sinal completo uma vez, do início ao fim, em até 4,5 segundos.': ['J','Z'].includes(capturedLabel) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha a letra estável por 3 segundos.';
         recordingTimer = setTimeout(async () => {
           recording = false;
           recordButton.textContent = '● Gravar amostra';
           updateRecordButton();
+          if(sentenceCapture&&(recordingFrames.filter(f=>f.hands.length).length<20||recordingFrames.filter(f=>f.face?.length===478).length<recordingFrames.length/2||recordingFrames.filter(f=>f.pose?.length===33).length<recordingFrames.length/2)){recordStatus.textContent='Amostra de frase insuficiente: mantenha mãos, rosto e tronco visíveis.';return;}
           if (recordingFrames.length < 8) {
             recordStatus.textContent = 'Poucos quadros com mãos detectadas. Tente novamente com as mãos bem visíveis.';
             return;
@@ -3319,6 +3325,7 @@ function drawResult(result) {
             schema_version: 1,
             category: capturedCategory,
             label: capturedLabel,
+            ...(sentenceCapture?{translation:capturedLabel}:{}),
             contributor_code: capturedContributor,
             capture_duration_ms: duration,
             frames: recordingFrames,
@@ -3328,7 +3335,7 @@ function drawResult(result) {
           };
           try {
             await storeSample(sample);
-            recordStatus.textContent = `Amostra de ${sample.label} salva com ${sample.frame_count} quadros. Para palavras, grave pelo menos 5 amostras válidas de cada uma de 2 palavras e reabra o tradutor.`;
+            recordStatus.textContent = `Amostra de ${sample.label} salva com ${sample.frame_count} quadros. `+(sentenceCapture?'Para o modelo de frases, colete 20 amostras por frase, com pelo menos 4 participantes no conjunto.':'Para palavras, grave pelo menos 5 amostras válidas de cada uma de 2 palavras e reabra o tradutor.');
             await refreshSamples();
           } catch (error) {
             recordStatus.textContent = 'Não foi possível salvar no armazenamento local: ' + error.message;
