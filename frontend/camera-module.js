@@ -54,7 +54,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   finish.addEventListener('click',()=>{if(busy||recording||pendingSign||!phraseTokens.length)return; const result=formatPhrase(phraseTokens);output.value=result.text;output.dispatchEvent(new Event('input',{bubbles:true}));phraseTokens=[];armed=false;info.textContent=result.review?'Frase composta com estrutura não prevista. Revise os sinais e o texto antes de salvar.':'Frase organizada em português. Revise o resultado antes de salvar.';});
   undo.addEventListener('click',()=>{if(busy||recording)return;phraseTokens.pop();renderPhrase();});
   function phraseUI(){const enabled=selected()==='phrases';finish.hidden=undo.hidden=!enabled;finish.style.display=undo.style.display=enabled?'':'none';} phraseUI();
-  let localModel=null, localWords=null, checking=false, multimodal=null, preparingSentence=false;
+  let localModel=null, localWords=null, checking=false, localLoading=true, localLoadFailed=false, reloadRequested=false, multimodal=null, preparingSentence=false;
   const showLocal=()=>{
     if(selected()!=='letters'||!localModel?.ready||!active)return;
     info.textContent='Letras disponíveis no modelo local. Mantenha a mão estável.';
@@ -69,7 +69,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   const localWordMode=()=>modelKind()==='words' && localWords?.ready;
   const wordSamplesPending=()=>modelKind()==='words' && Object.keys(localWords?.counts||{}).length>0 && !localWords?.ready;
   function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento experimental local disponível. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
-  const ready=()=>!wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel?.ready)||localWordMode());
+  const ready=()=>!localLoading && !localLoadFailed && !reloadRequested && !wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel?.ready)||localWordMode());
   async function load() {
     if (detector) return;
     if (!loading) loading = (async () => {
@@ -82,12 +82,14 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
     await loading;
   }
   async function checkModel() {
-    if(checking)return;
-    checking=true;
+    if(checking){reloadRequested=true;return;}
+    checking=true;reloadRequested=false;localLoading=true;localLoadFailed=false;capture.disabled=true;info.textContent='Atualizando as amostras cadastradas…';
     const token=generation;
-    try { const [candidate,words]=await Promise.all([loadLocalModel(),loadWordModel()]); if(active&&token===generation){localModel=candidate;localWords=words;showLocal();showWords();capture.disabled=!ready()||busy||!!recording;} } catch { if(token===generation){localModel=null;localWords=null;} }
+    try { const [candidate,words]=await Promise.all([loadLocalModel(),loadWordModel()]); if(active&&token===generation){localModel=candidate;localWords=words;showLocal();showWords();capture.disabled=!ready()||busy||!!recording;} } catch { if(token===generation){localModel=null;localWords=null;localLoadFailed=true;} } finally {if(token===generation)localLoading=false;}
     try {
       if(!active || token!==generation)return;
+      if(localLoadFailed){info.textContent='Não foi possível ler as amostras locais. Atualize o treinamento.';return;}
+      if(localWordMode() || wordSamplesPending() || (selected()==='letters'&&localModel?.ready))return;
       if(!ready()) info.textContent='Conectando à IA… O rastreamento das mãos continua ativo.';
       const r = await fetch(api+'/api/recognition/health', {signal:AbortSignal.timeout(60000)});
       if (!r.ok) throw Error('Rota indisponível');
@@ -102,13 +104,14 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
     } catch { if(active && token===generation){ lastHealth=performance.now(); health = null; info.textContent = 'Servidor de reconhecimento temporariamente indisponível. Reconectando automaticamente; rastreamento ativo.'; capture.disabled = true; } }
     finally {
       checking=false;
+      if(active && (reloadRequested || token!==generation)){void checkModel();return;}
       if(!active || token!==generation)return;
       if(selected()==='letters' && (localModel?.ready || !health?.models?.letters?.ready)){
         info.textContent=localModel?.ready?'Reconhecimento de letras ativo. Mantenha a mão estável e retire-a entre letras.':'Grave 5 amostras válidas de cada uma de pelo menos 2 letras no painel de treinamento, neste navegador.';
         vocabulary.textContent='Letras treinadas: '+(localModel?.classes?.join(' · ')||'nenhuma')+' | Amostras válidas: '+(Object.entries(localModel?.counts||{}).map(([k,n])=>k+' ('+n+'/5)').join(' · ')||'nenhuma');
       }
       if(selected()==='sentences' && !health?.models?.sentences?.ready){info.textContent='Modelo de frases completas ainda não treinado. Use sinais em sequência enquanto isso.';vocabulary.textContent='Tradução de frases indisponível sem modelo validado.';}
-      showWords();capture.disabled=!active||!ready()||busy||!!recording;
+      showWords();if(localLoadFailed)info.textContent='Não foi possível ler as amostras locais. Clique em Atualizar treinamento.';capture.disabled=!active||!ready()||busy||!!recording;
     }
   }
   async function predict(frames, token, kind) {
@@ -153,7 +156,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
         if (hands.length) { if (!visibleSince) visibleSince=now; absentSince=0; }
         else { visibleSince=0; if(!absentSince) absentSince=now; if(now-absentSince>700 && !recording && !busy) armed=true; }
         if (selected()!=='sentences' && auto.checked && armed && !busy && !recording && !pendingSign && visibleSince && now-visibleSince>120 && ready()) beginCapture();
-        if(!recording && !busy && !checking && !ready() && now-lastHealth>10000) { lastHealth=now; checkModel(); }
+        if(!recording && !busy && !pendingSign && !checking && (reloadRequested || (!ready() && now-lastHealth>10000))) { lastHealth=now; checkModel(); }
         motionUI();if(recording) setProgress(100*(now-recording.start)/recording.duration);
         status.textContent = hands.length ? 'Mãos detectadas' : 'Procurando mãos';
         if (recording && now-recording.last >= (recording.localMotion?50:65)) { recording.last=now; recording.frames.push(recording.kind==='sentences'?{hands,...multimodal.detect(video,now)}:{hands}); }
@@ -169,7 +172,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   async function attach() {
     if (active || !video.srcObject) return;
     const token = ++generation;
-    active=true; health=null;localModel=null;localWords=null;info.textContent='Carregando detector de mãos…';
+    active=true; localLoading=true;localLoadFailed=false;health=null;localModel=null;localWords=null;info.textContent='Carregando detector de mãos…';
     try { await load(); if (!active || token!==generation) return; last=-1; loop(); void checkModel(); }
     catch(e){ if(token===generation){ window.havenTranslatorCameraStop(); info.textContent='Detector indisponível: '+e.message; } }
   }
@@ -189,6 +192,9 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   const endMotion=document.createElement('button');endMotion.type='button';endMotion.className='btn secondary';endMotion.textContent='Concluir movimento';endMotion.hidden=true;endMotion.style.display='none';start.parentElement.append(endMotion);
   function motionUI(){const enabled=localWordMode()&&!!recording?.localMotion;endMotion.hidden=!enabled;endMotion.style.display=enabled?'':'none';}
   endMotion.addEventListener('click',()=>{if(!recording?.localMotion)return;const clip=recording;recording=null;motionUI();setProgress(0,false);predict(clip.frames.slice(0,160),generation,clip.kind);});
+  const refreshTraining=document.createElement('button');refreshTraining.type='button';refreshTraining.className='btn secondary';refreshTraining.textContent='Atualizar treinamento';start.parentElement.append(refreshTraining);
+  refreshTraining.addEventListener('click',()=>{if(!active){info.textContent='Ative a câmera para carregar as amostras atualizadas.';return;}if(busy||recording||pendingSign){info.textContent='Conclua a captura atual antes de atualizar.';return;}armed=false;void checkModel();});
+  window.addEventListener('haven:samples-changed',()=>{reloadRequested=true;if(active&&!busy&&!recording&&!pendingSign)void checkModel();});
   capture.addEventListener('click', beginCapture);
   auto.addEventListener('change',()=>{ armed=true; visibleSince=0; if(active && !busy && !recording) checkModel(); });
   mode?.addEventListener('change',()=>{ endSentence.hidden=selected()!=='sentences';endSentence.style.display=endSentence.hidden?'none':'';phraseUI(); clearPending();phraseTokens=[];  recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector){capture.disabled=!ready()||busy;showLocal();showWords();checkModel();} });
