@@ -3309,8 +3309,8 @@ function drawResult(result) {
         nextFrameAt = recordingStartedAt;
         recordButton.disabled = true;
         recordButton.textContent = 'Gravando…';
-        const duration=sentenceCapture?9000:capturedCategory==='palavras'?4500:3000;
-        recordStatus.textContent = sentenceCapture?'Execute a frase inteira uma vez, em até 9 segundos, mantendo rosto, tronco e mãos visíveis.':capturedCategory==='palavras'?'Execute o sinal completo uma vez, do início ao fim, em até 4,5 segundos.': ['J','Z'].includes(capturedLabel) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha a letra estável por 3 segundos.';
+        const duration=sentenceCapture?9000:capturedCategory==='palavras'?6500:3000;
+        recordStatus.textContent = sentenceCapture?'Execute a frase inteira uma vez, em até 9 segundos, mantendo rosto, tronco e mãos visíveis.':capturedCategory==='palavras'?'Execute o sinal completo uma vez, do início ao fim, em até 6,5 segundos.': ['J','Z'].includes(capturedLabel) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha a letra estável por 3 segundos.';
         recordingTimer = setTimeout(async () => {
           recording = false;
           recordButton.textContent = '● Gravar amostra';
@@ -3388,7 +3388,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=16"></script>
+  <script type="module" src="camera-module.js?v=17"></script>
 
 </body>
 
