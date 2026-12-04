@@ -3,7 +3,7 @@ import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@m
 import { drawHandOverlay } from './hand-overlay.js';
 import { loadLocalModel } from './local-letters.js?v=3';
 import { loadMultimodal } from './multimodal.js';
-import { loadWordModel } from './local-words.js?v=6';
+import { loadWordModel } from './local-words.js?v=7';
 import { formatPhrase } from './phrase-grammar.mjs?v=1';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
@@ -66,9 +66,12 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
     const button=document.createElement('button');button.type='button';button.className='btn secondary';button.textContent=label;button.addEventListener('click',()=>{if(selected()!=='letters'||busy||recording)return;output.value=edit(output.value);output.dispatchEvent(new Event('input',{bubbles:true}));});letterTools.append(button);
   }
   function letterUI(){letterTools.style.display=selected()==='letters'?'flex':'none';}letterUI();mode?.addEventListener('change',letterUI);
+  const targetSelect=document.createElement('select');targetSelect.setAttribute('aria-label','Palavra para teste individual');targetSelect.style.cssText='margin-top:8px;max-width:100%';targetSelect.add(new Option('Reconhecimento normal',''));vocabulary.after(targetSelect);
+  function targetUI(){const old=targetSelect.value;targetSelect.replaceChildren(new Option('Reconhecimento normal',''));for(const label of localWords?.classes||[])targetSelect.add(new Option('Testar somente: '+label,label));targetSelect.value=(localWords?.classes||[]).includes(old)?old:'';targetSelect.hidden=selected()!=='words';}
+  mode?.addEventListener('change',targetUI);targetUI();
   const localWordMode=()=>modelKind()==='words' && localWords?.ready;
   const wordSamplesPending=()=>modelKind()==='words' && Object.keys(localWords?.counts||{}).length>0 && !localWords?.ready;
-  function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5 válidas; '+(localWords?.totals?.[k]??n)+' gravadas)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento local disponível. '+local.length+' palavras treinadas. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
+  function showWords(){targetUI();if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5 válidas; '+(localWords?.totals?.[k]??n)+' gravadas)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento local disponível. '+local.length+' palavras treinadas. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
   const ready=()=>!localLoading && !localLoadFailed && !reloadRequested && !wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel?.ready)||localWordMode());
   async function load() {
     if (detector) return;
@@ -121,7 +124,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
       if(kind==='letters' && localModel?.ready){
         data=localModel.predict(frames);
       } else if((kind==='words'||kind==='phrases') && localWords?.ready){
-        data=localWords.predict(frames);
+        data=localWords.predict(frames,kind==='words'?targetSelect.value||null:null);
         // Local and remote models have different vocabularies. Never reinterpret a rejected local sign as a remote class.
         if(!data.accepted) data={...data,accepted:false,message:data.message||'Sinal local não identificado com segurança.'};
       } else {
@@ -136,7 +139,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
       if(kind==='phrases'){pendingSign=data.label;confirmSign.textContent='Confirmar: '+data.label;for(const b of [confirmSign,rejectSign]){b.hidden=false;b.style.display='';}info.textContent='Sinal sugerido: '+data.label+'. Confirme ou repita antes de continuar.';return;}
       output.value = kind === 'letters' ? output.value + data.label : [output.value.trim(), data.label].filter(Boolean).join(' ');
       output.dispatchEvent(new Event('input',{bubbles:true}));
-      info.textContent = data.local ? `Reconhecido: ${data.label} · modelo local experimental` : `Reconhecido: ${data.label} · pontuação do modelo ${(data.confidence*100).toFixed(1)}%`;
+      info.textContent = data.local && kind==='words'&&targetSelect.value ? 'Teste individual: '+data.label+' — correspondência com as amostras.' : data.local ? `Reconhecido: ${data.label} · modelo local experimental` : `Reconhecido: ${data.label} · pontuação do modelo ${(data.confidence*100).toFixed(1)}%`;
     } catch (e) { if (active && token === generation) { health=null; lastHealth=performance.now()-10000; info.textContent='Falha na comunicação com a IA. Reconectando automaticamente.'; } }
     finally { busy = false; capture.disabled = !active || !ready() || !!pendingSign; }
   }
