@@ -3,7 +3,7 @@ import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@m
 import { drawHandOverlay } from './hand-overlay.js';
 import { loadLocalModel } from './local-letters.js?v=3';
 import { loadMultimodal } from './multimodal.js';
-import { loadWordModel } from './local-words.js?v=5';
+import { loadWordModel } from './local-words.js?v=6';
 import { formatPhrase } from './phrase-grammar.mjs?v=1';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
