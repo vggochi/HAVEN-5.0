@@ -59,3 +59,33 @@ def sequence_to_vector(frames: list[dict], n_frames: int = FRAMES_PER_SEQUENCE) 
     indices = np.linspace(0, len(frames) - 1, n_frames).round().astype(int)
     vectors = [frame_to_vector(frames[i].get("hands", [])) for i in indices]
     return np.concatenate(vectors).astype(np.float32)
+
+
+# Version 2 sentence features; legacy letter and word vectors stay unchanged.
+FACE_POINTS = 478
+POSE_POINTS = 33
+
+def _points_vector(points, count):
+    if len(points or []) != count:
+        return np.zeros(count * 3 + 1, dtype=np.float32)
+    coords = np.asarray([[p["x"], p["y"], p.get("z", 0)] for p in points], dtype=np.float32)
+    if not np.isfinite(coords).all():
+        raise ValueError("Landmarks inválidos.")
+    return np.concatenate([coords.ravel(), np.ones(1, dtype=np.float32)])
+
+def multimodal_sequence(frames, n_frames=64):
+    if not frames:
+        raise ValueError("Sequência vazia.")
+    indices = np.linspace(0, len(frames)-1, n_frames).round().astype(int)
+    sequence = []
+    for i in indices:
+        f = frames[i]
+        sequence.append(np.concatenate([frame_to_vector(f.get("hands")),
+                        _points_vector(f.get("face"), FACE_POINTS),
+                        _points_vector(f.get("pose"), POSE_POINTS)]))
+    return np.stack(sequence).astype(np.float32)
+
+def multimodal_usable(frames):
+    return (sum(bool(f.get("hands")) for f in frames) >= 20
+            and sum(len(f.get("face") or []) == FACE_POINTS for f in frames) >= max(10, len(frames)//2)
+            and sum(len(f.get("pose") or []) == POSE_POINTS for f in frames) >= max(10, len(frames)//2))
