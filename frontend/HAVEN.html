@@ -2518,7 +2518,7 @@
   <script>
     (() => {
       'use strict';
-      const API_BASE = (window.HAVEN_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+      const API_BASE = (window.HAVEN_API_URL || ((['localhost','127.0.0.1'].includes(location.hostname) && location.port !== '8000') ? 'http://127.0.0.1:8000' : location.origin)).replace(/\/+$/, '');
       const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
       const get = (k, d = null) => { try { return JSON.parse(localStorage.getItem('haven.' + k)) ?? d } catch { return d } };
       const put = (k, v) => localStorage.setItem('haven.' + k, JSON.stringify(v));
@@ -3376,7 +3376,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=6"></script>
+  <script type="module" src="camera-module.js?v=7"></script>
 
 </body>
 
