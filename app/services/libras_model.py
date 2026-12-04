@@ -19,8 +19,8 @@ def load_model(path: str, modified: int):
     return joblib.load(path)
 
 def predict(mode: str, frames: list[dict]) -> dict:
-    if mode not in {"letters", "words"}:
-        raise ValueError("Modo inválido. Use letters ou words.")
+    if mode not in {"letters", "words", "sentences"}:
+        raise ValueError("Modo inválido. Use letters, words ou sentences.")
 
     model_path = MODEL_DIR / f"{mode}.joblib"
     if not model_path.exists():
@@ -31,6 +31,8 @@ def predict(mode: str, frames: list[dict]) -> dict:
 
     payload = load_model(str(model_path), model_path.stat().st_mtime_ns)
     classifier = payload["model"]
+    if mode == "sentences" and payload.get("mode") != "sentences":
+        raise ValueError("Modelo de frases incompatível.")
 
     if mode == "letters":
         visible_frames = [f for f in frames if f.get("hands")]
@@ -51,7 +53,7 @@ def predict(mode: str, frames: list[dict]) -> dict:
             vector = None
     else:
         visible = [i for i, f in enumerate(frames) if f.get("hands")]
-        if len(visible) < 8:
+        if len(visible) < (20 if mode == "sentences" else 8):
             return {"success": True, "mode": mode, "accepted": False, "label": None, "candidate": None, "confidence": 0.0, "message": "Movimento insuficiente ou mãos fora do enquadramento."}
         vector = sequence_to_vector(frames[visible[0]:visible[-1]+1], int(payload.get("frames", 32)))
 
@@ -63,6 +65,8 @@ def predict(mode: str, frames: list[dict]) -> dict:
     ordered = np.sort(probabilities)
     margin = float(ordered[-1] - ordered[-2]) if len(ordered)>1 else 0.0
     agreement = float(np.mean(np.argmax(frame_probs, axis=1) == best_index)) if vector is None else 1.0
+    if mode == "sentences":
+        threshold = max(threshold, 0.75)
     accepted = confidence >= threshold and margin >= 0.15 and agreement >= 0.70
 
     return {
