@@ -3297,6 +3297,7 @@ function drawResult(result) {
       }
       async function beginRecording() {
         if (!labelSelect.value || !$('#sampleConsent').checked || !landmarker || !stream || recording) return;
+        const capturedLabel=labelSelect.value, capturedCategory=$('#sampleCategory').value, capturedContributor=$('#sampleContributor').value.trim()||null;
         recordingFrames = [];
         recording = true;
         recordingStartedAt = performance.now();
@@ -3315,9 +3316,9 @@ function drawResult(result) {
           const sample = {
             id: crypto.randomUUID(),
             schema_version: 1,
-            category: $('#sampleCategory').value,
-            label: labelSelect.value,
-            contributor_code: $('#sampleContributor').value.trim() || null,
+            category: capturedCategory,
+            label: capturedLabel,
+            contributor_code: capturedContributor,
             capture_duration_ms: 3000,
             frames: recordingFrames,
             frame_count: recordingFrames.length,
@@ -3326,7 +3327,7 @@ function drawResult(result) {
           };
           try {
             await storeSample(sample);
-            recordStatus.textContent = `Amostra de ${sample.label} salva com ${sample.frame_count} quadros.`;
+            recordStatus.textContent = `Amostra de ${sample.label} salva com ${sample.frame_count} quadros. Para palavras, grave pelo menos 5 amostras válidas de cada uma de 2 palavras e reabra o tradutor.`;
             await refreshSamples();
           } catch (error) {
             recordStatus.textContent = 'Não foi possível salvar no armazenamento local: ' + error.message;
@@ -3379,7 +3380,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=11"></script>
+  <script type="module" src="camera-module.js?v=12"></script>
 
 </body>
 
