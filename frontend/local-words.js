@@ -13,7 +13,7 @@ function frameVector(frame){
   }
   return count?out:null;
 }
-function sequence(frames){
+export function sequence(frames){
   if(!Array.isArray(frames))return null;
   const v=frames.map(frameVector).filter(Boolean);
   // Repair short handedness swaps when a single tracked hand crosses the other side.
@@ -56,24 +56,27 @@ function distance(a,b){
 }
 const median=xs=>[...xs].sort((a,b)=>a-b)[Math.floor(xs.length/2)];
 export function buildWordModel(samples){
-  const groups=new Map();
+  const groups=new Map(), recorded=new Map();
   for(const s of samples){
     if(s.category!=='palavras'||typeof s.label!=='string'||!s.label.trim())continue;
     const label=s.label.trim().normalize('NFC').toLocaleLowerCase('pt-BR');
+    recorded.set(label,(recorded.get(label)||0)+1);
     const seq=sequence(s.frames);if(!seq)continue;if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(seq);
   }
-  const counts=Object.fromEntries([...groups].map(([k,v])=>[k,v.length]));
+  const counts=Object.fromEntries([...recorded].map(([k])=>[k,groups.get(k)?.length||0]));
+  const totals=Object.fromEntries(recorded);
   const pending=[...groups].filter(([k,v])=>v.length<5);
-  for(const [k,v] of groups){if(v.length<5)groups.delete(k);else groups.set(k,v.slice(-30));}
+  for(const [k,v] of groups){if(v.length<5)groups.delete(k);else groups.set(k,v.slice(-20));}
   const classes=[...groups.keys()].sort();
-  if(classes.length<2)return {classes:[],counts,ready:false};
+  if(classes.length<2)return {classes:[],counts,totals,ready:false};
   const radii=new Map();
   for(const [k,vs] of groups){
-    const ds=vs.map((v,i)=>{const nearest=vs.filter((_,j)=>i!==j).map(w=>distance(v,w)).sort((a,b)=>a-b);return (nearest[0]+nearest[1]+nearest[2])/3;});
+    const matrix=vs.map(()=>[]);for(let i=0;i<vs.length;i++)for(let j=i+1;j<vs.length;j++){const d=distance(vs[i],vs[j]);matrix[i].push(d);matrix[j].push(d);}
+    const ds=matrix.map(row=>{row.sort((a,b)=>a-b);return (row[0]+row[1]+row[2])/3;});
     radii.set(k,Math.min(.30,Math.max(.035,median(ds)*1.8)));
   }
-  return {classes,counts,ready:true,predict(frames){
+  return {classes,counts,totals,ready:true,predict(frames){
     const seq=sequence(frames);if(!seq)return {accepted:false,message:'Poucos quadros válidos para reconhecer o sinal.'};
     const scored=classes.flatMap(label=>groups.get(label).map(v=>({label,d:distance(seq,v)})));
     const ranked=classes.map(label=>{const ds=scored.filter(x=>x.label===label).map(x=>x.d).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
