@@ -1,7 +1,7 @@
 import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
 
 import { drawHandOverlay } from './hand-overlay.js';
-import { loadLocalModel } from './local-letters.js?v=2';
+import { loadLocalModel } from './local-letters.js?v=3';
 import { loadMultimodal } from './multimodal.js';
 import { loadWordModel } from './local-words.js?v=2';
 import { formatPhrase } from './phrase-grammar.mjs?v=1';
@@ -56,15 +56,20 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   function phraseUI(){const enabled=selected()==='phrases';finish.hidden=undo.hidden=!enabled;finish.style.display=undo.style.display=enabled?'':'none';} phraseUI();
   let localModel=null, localWords=null, checking=false, multimodal=null, preparingSentence=false;
   const showLocal=()=>{
-    if(selected()!=='letters'||!localModel||!active)return;
+    if(selected()!=='letters'||!localModel?.ready||!active)return;
     info.textContent='Letras disponíveis no modelo local. Mantenha a mão estável.';
     vocabulary.textContent='Letras locais: '+localModel.classes.join(' · ');
     capture.disabled=busy||!!recording;
   };
+  const letterTools=document.createElement('div');letterTools.style.cssText='display:none;gap:8px;flex-wrap:wrap;margin-top:8px';info.after(letterTools);
+  for(const [label,edit] of [['Espaço',v=>v+' '],['Apagar letra',v=>Array.from(v).slice(0,-1).join('')],['Limpar texto',()=> '']]){
+    const button=document.createElement('button');button.type='button';button.className='btn secondary';button.textContent=label;button.addEventListener('click',()=>{if(selected()!=='letters'||busy||recording)return;output.value=edit(output.value);output.dispatchEvent(new Event('input',{bubbles:true}));});letterTools.append(button);
+  }
+  function letterUI(){letterTools.style.display=selected()==='letters'?'flex':'none';}letterUI();mode?.addEventListener('change',letterUI);
   const localWordMode=()=>modelKind()==='words' && localWords?.ready;
   const wordSamplesPending=()=>modelKind()==='words' && Object.keys(localWords?.counts||{}).length>0 && !localWords?.ready;
   function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento experimental local disponível. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
-  const ready=()=>!wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel)||localWordMode());
+  const ready=()=>!wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel?.ready)||localWordMode());
   async function load() {
     if (detector) return;
     if (!loading) loading = (async () => {
@@ -98,9 +103,9 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
     finally {
       checking=false;
       if(!active || token!==generation)return;
-      if(selected()==='letters' && (localModel || !health?.models?.letters?.ready)){
-        info.textContent=localModel?'Reconhecimento local experimental ativo. Mantenha a letra estável.':'Modelo de letras não disponível. No mesmo navegador, grave 5 amostras válidas de cada uma de pelo menos 2 letras no painel de treinamento; depois volte ao tradutor.';
-        vocabulary.textContent=localModel?'Letras locais: '+localModel.classes.join(' · '):'Nenhum modelo de letras disponível.';
+      if(selected()==='letters' && (localModel?.ready || !health?.models?.letters?.ready)){
+        info.textContent=localModel?.ready?'Reconhecimento de letras ativo. Mantenha a mão estável e retire-a entre letras.':'Grave 5 amostras válidas de cada uma de pelo menos 2 letras no painel de treinamento, neste navegador.';
+        vocabulary.textContent='Letras treinadas: '+(localModel?.classes?.join(' · ')||'nenhuma')+' | Amostras válidas: '+(Object.entries(localModel?.counts||{}).map(([k,n])=>k+' ('+n+'/5)').join(' · ')||'nenhuma');
       }
       if(selected()==='sentences' && !health?.models?.sentences?.ready){info.textContent='Modelo de frases completas ainda não treinado. Use sinais em sequência enquanto isso.';vocabulary.textContent='Tradução de frases indisponível sem modelo validado.';}
       showWords();capture.disabled=!active||!ready()||busy||!!recording;
@@ -110,7 +115,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
     busy = true; capture.disabled = true;
     try {
       let data;
-      if(kind==='letters' && localModel){
+      if(kind==='letters' && localModel?.ready){
         data=localModel.predict(frames);
       } else if((kind==='words'||kind==='phrases') && localWords?.ready){
         data=localWords.predict(frames);
