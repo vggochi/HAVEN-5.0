@@ -2186,7 +2186,7 @@
           data-go="aprendizado"><img class="nav-icon" src="assets/icons/aprendizado.png" alt=""
             aria-hidden="true">Aprendizado</button><button class="nav-item" data-go="historico"><img class="nav-icon"
             src="assets/icons/historico.png" alt="" aria-hidden="true">Histórico</button>
-        <div class="nav-label">Treinamento</div><button class="nav-item" id="adminNav" data-go="admin"><span class="nav-icon" aria-hidden="true">⚙️</span>Treinar câmera</button>
+        <div class="nav-label" id="adminNavLabel" hidden style="display:none">Treinamento</div><button class="nav-item" id="adminNav" data-go="admin" hidden style="display:none"><span class="nav-icon" aria-hidden="true">⚙️</span>Treinar câmera</button>
         <div class="nav-label">Conta</div><button class="nav-item" data-go="perfil"><img class="nav-icon"
             src="assets/icons/perfil.png" alt="" aria-hidden="true">Perfil e configurações</button>
         <div class="side-foot">Comunicação acessível para todos.</div>
@@ -2643,7 +2643,7 @@
       }
       function go(name) {
         const id = ({ inicio: 'inicio', tradutor: 'tradutor', texto: 'texto', aprendizado: 'aprendizado', historico: 'historico', perfil: 'perfil', admin: 'admin', login: 'login' })[name] || 'inicio';
-        // This view only collects consented samples in this browser; it grants no administrative permissions.
+        if (id === 'admin' && !isAdminUser()) { notify('Esta área é restrita à equipe administradora.'); return go('inicio'); }
         if (['tradutor', 'texto', 'aprendizado', 'historico', 'perfil'].includes(id) && !token()) {
           if (id === 'aprendizado') {/* consulta pública permitida */ }
           else if (id === 'tradutor' || id === 'texto') {/* ferramentas abertas; salvar exige login */ }
@@ -2673,7 +2673,13 @@
       function setAuthUI() {
         const logged = hasSession();
         const adminButton = $('#adminNav');
-        if (adminButton) adminButton.hidden = false;
+        const adminLabel = $('#adminNavLabel');
+        for (const el of [adminButton, adminLabel]) {
+          if (!el) continue;
+          el.hidden = !isAdminUser();
+          el.style.display = isAdminUser() ? '' : 'none';
+        }
+        if (!isAdminUser() && $('#view-admin')?.classList.contains('active')) go('inicio');
         $('#authButton').textContent = logged ? 'Minha conta' : 'Entrar';
         if (currentUser) {
           const name = profileData?.nome_exibicao || currentUser.user_metadata?.nome_exibicao || currentUser.email?.split('@')[0] || 'Minha conta';
