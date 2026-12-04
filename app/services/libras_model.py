@@ -39,7 +39,10 @@ def predict(mode: str, frames: list[dict]) -> dict:
         if len(visible_frames) < 4:
             return {"success": True, "mode": mode, "accepted": False, "label": None, "confidence": 0.0, "message": "Mantenha a mão visível por mais tempo."}
         if payload.get("sequence_model", False):
-            vector = sequence_to_vector(frames, int(payload.get("frames", 32)))
+            visible = [i for i, f in enumerate(frames) if f.get("hands")]
+            if len(visible) < 8:
+                return {"success": True, "mode": mode, "accepted": False, "label": None, "confidence": 0.0, "message": "Sequência muito curta."}
+            vector = sequence_to_vector(frames[visible[0]:visible[-1]+1], int(payload.get("frames", 32)))
         else:
             # Classify several frames instead of trusting a single noisy snapshot.
             indices = np.linspace(0, len(visible_frames) - 1, min(12, len(visible_frames))).round().astype(int)
