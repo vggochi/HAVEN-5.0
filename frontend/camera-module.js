@@ -3,7 +3,7 @@ import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@m
 import { drawHandOverlay } from './hand-overlay.js';
 import { loadLocalModel } from './local-letters.js?v=3';
 import { loadMultimodal } from './multimodal.js';
-import { loadWordModel } from './local-words.js?v=4';
+import { loadWordModel } from './local-words.js?v=5';
 import { formatPhrase } from './phrase-grammar.mjs?v=1';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
@@ -68,7 +68,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   function letterUI(){letterTools.style.display=selected()==='letters'?'flex':'none';}letterUI();mode?.addEventListener('change',letterUI);
   const localWordMode=()=>modelKind()==='words' && localWords?.ready;
   const wordSamplesPending=()=>modelKind()==='words' && Object.keys(localWords?.counts||{}).length>0 && !localWords?.ready;
-  function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento experimental local disponível. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
+  function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5 válidas; '+(localWords?.totals?.[k]??n)+' gravadas)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento local disponível. '+local.length+' palavras treinadas. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
   const ready=()=>!localLoading && !localLoadFailed && !reloadRequested && !wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel?.ready)||localWordMode());
   async function load() {
     if (detector) return;
@@ -83,7 +83,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
   }
   async function checkModel() {
     if(checking){reloadRequested=true;return;}
-    checking=true;reloadRequested=false;localLoading=true;localLoadFailed=false;capture.disabled=true;info.textContent='Atualizando as amostras cadastradas…';
+    checking=true;lastHealth=performance.now();reloadRequested=false;localLoading=true;localLoadFailed=false;capture.disabled=true;info.textContent='Atualizando as amostras cadastradas…';
     const token=generation;
     try { const [candidate,words]=await Promise.all([loadLocalModel(),loadWordModel()]); if(active&&token===generation){localModel=candidate;localWords=words;showLocal();showWords();capture.disabled=!ready()||busy||!!recording;} } catch { if(token===generation){localModel=null;localWords=null;localLoadFailed=true;} } finally {if(token===generation)localLoading=false;}
     try {
@@ -205,7 +205,7 @@ import { formatPhrase } from './phrase-grammar.mjs?v=1';
     starting=true; const id=++requestId; start.disabled=true; stop.disabled=false;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw Error('Abra o HAVEN pelo endereço localhost ou HTTPS.');
-      const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
       if(id!==requestId){ stream.getTracks().forEach(t=>t.stop()); return; }
       ownStream=stream; video.srcObject=stream;
       await video.play(); if(id!==requestId) return;
