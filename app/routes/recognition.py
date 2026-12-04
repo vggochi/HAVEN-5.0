@@ -24,6 +24,8 @@ class Hand(BaseModel):
 
 class Frame(BaseModel):
     hands: list[Hand] = Field(default_factory=list, max_length=2)
+    face: list[Landmark] = Field(default_factory=list, max_length=478)
+    pose: list[Landmark] = Field(default_factory=list, max_length=33)
 
 
 class PredictRequest(BaseModel):
@@ -37,7 +39,7 @@ def model_status(mode: str):
         return {"ready": False, "classes": []}
     try:
         payload = load_model(str(path), path.stat().st_mtime_ns)
-        if mode == "sentences" and payload.get("mode") != "sentences":
+        if mode == "sentences" and (payload.get("mode") != "sentences" or payload.get("feature_version") != 2):
             return {"ready": False, "classes": [], "error": "Modelo incompatível"}
         return {"ready": True, "classes": [str(x) for x in payload["model"].classes_]}
     except Exception:
@@ -58,6 +60,8 @@ def recognition_health():
 def recognition_predict(payload: PredictRequest):
     frames = [
         {
+            "face": [p.model_dump() for p in frame.face],
+            "pose": [p.model_dump() for p in frame.pose],
             "hands": [
                 {
                     "handedness": hand.handedness,
