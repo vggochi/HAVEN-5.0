@@ -26,6 +26,7 @@ import { drawHandOverlay } from './hand-overlay.js';
   info.after(autoLabel,vocabulary);
   let detector, loading, raf = 0, active = false, generation = 0;
   let armed = true, visibleSince = 0, absentSince = 0, lastHealth = 0;
+  let preRoll = [], lastSample = -Infinity;
   let recording = null, last = -1, ownStream = null, busy = false, health = null, starting = false, requestId = 0;
   const ctx = canvas.getContext('2d');
   const hud = $('handHudStatus'), count = $('handHudCount'), progress = $('captureProgress');
@@ -84,13 +85,14 @@ import { drawHandOverlay } from './hand-overlay.js';
         const hands = (result.landmarks || []).map((points,i)=>({handedness:result.handedness?.[i]?.[0]?.categoryName || 'Unknown',landmarks:points.map(({x,y,z})=>({x,y,z}))}));
         drawHandOverlay(canvas,result,now);
         setHUD(hands.length,true);
+        if (now-lastSample >= 65) { lastSample=now; preRoll.push({time:now,hands}); preRoll=preRoll.filter(f=>now-f.time<=450); }
         if (hands.length) { if (!visibleSince) visibleSince=now; absentSince=0; }
         else { visibleSince=0; if(!absentSince) absentSince=now; if(now-absentSince>700 && !recording && !busy) armed=true; }
-        if (auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>250 && health?.models?.[selected()]?.ready) beginCapture();
+        if (auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>120 && health?.models?.[selected()]?.ready) beginCapture();
         if(!recording && !busy && !health?.models?.[selected()]?.ready && now-lastHealth>10000) { lastHealth=now; checkModel(); }
         if(recording) setProgress(100*(now-recording.start)/recording.duration);
         status.textContent = hands.length ? 'Mãos detectadas' : 'Procurando mãos';
-        if (recording && now-recording.last >= 80) { recording.last=now; recording.frames.push({hands}); }
+        if (recording && now-recording.last >= 65) { recording.last=now; recording.frames.push({hands}); }
         if (recording && now-recording.start >= recording.duration) {
           const clip = recording; recording = null; setProgress(100,false);
           predict(clip.frames.slice(0,64),generation,clip.kind);
@@ -99,7 +101,7 @@ import { drawHandOverlay } from './hand-overlay.js';
     }
     raf=requestAnimationFrame(loop);
   }
-  function end() { armed=true; visibleSince=0; absentSince=0; setHUD(0,false); setProgress(0,false); generation++; active=false; recording=null; cancelAnimationFrame(raf); capture.disabled=true; ctx.clearRect(0,0,canvas.width,canvas.height); }
+  function end() { preRoll=[]; lastSample=-Infinity; armed=true; visibleSince=0; absentSince=0; setHUD(0,false); setProgress(0,false); generation++; active=false; recording=null; cancelAnimationFrame(raf); capture.disabled=true; ctx.clearRect(0,0,canvas.width,canvas.height); }
   async function attach() {
     if (active || !video.srcObject) return;
     const token = ++generation;
@@ -110,12 +112,12 @@ import { drawHandOverlay } from './hand-overlay.js';
   function beginCapture() {
     if (!active || busy || recording || !health?.models?.[selected()]?.ready) return;
     const kind=selected(); armed=false; capture.disabled=true;
-    const now=performance.now(); recording={kind,start:now,last:now-100,frames:[],duration:kind==='letters'?850:3000};
-    setProgress(0); info.textContent=kind==='letters'?'Mantenha a letra visível.':'Faça um sinal completo agora (3 segundos).';
+    const now=performance.now(); recording={kind,start:now,last:now,frames:preRoll.filter(f=>f.hands.length).map(({hands})=>({hands})),duration:kind==='letters'?1600:3300};
+    setProgress(0); info.textContent=kind==='letters'?'Faça a letra completa, incluindo o movimento se houver.':'Faça um sinal completo agora (3,3 segundos).';
   }
   capture.addEventListener('click', beginCapture);
   auto.addEventListener('change',()=>{ armed=true; visibleSince=0; if(active && !busy && !recording) checkModel(); });
-  mode?.addEventListener('change',()=>{ recording=null; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector) checkModel(); });
+  mode?.addEventListener('change',()=>{ recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector) checkModel(); });
   video.addEventListener('emptied',()=>{ if(active && !video.srcObject) end(); });
   // Compatibilidade com a versão que delega o start/stop ao módulo externo.
   window.havenTranslatorCameraStart=async()=>{
