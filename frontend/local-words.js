@@ -69,7 +69,7 @@ export function buildWordModel(samples){
   const pending=[...groups].filter(([k,v])=>v.length<5);
   for(const [k,v] of groups){if(v.length<5)groups.delete(k);else groups.set(k,v.slice(-20));}
   const classes=[...groups.keys()].sort();
-  if(classes.length<2)return {classes:[],counts,totals,ready:false};
+  if(classes.length<1)return {classes:[],counts,totals,ready:false};
   const radii=new Map(), calibration=new Map();
   for(const [k,vs] of groups){
     const matrix=vs.map(()=>[]);for(let i=0;i<vs.length;i++)for(let j=i+1;j<vs.length;j++){const d=distance(vs[i],vs[j]);matrix[i].push(d);matrix[j].push(d);}
@@ -78,11 +78,12 @@ export function buildWordModel(samples){
     const radius=Math.min(.30,Math.max(.035,typical*1.8,upper*1.25));
     radii.set(k,radius);calibration.set(k,{typical,upper,radius});
   }
-  return {classes,counts,totals,calibration:Object.fromEntries(calibration),ready:true,predict(frames){
+  return {classes,counts,totals,calibration:Object.fromEntries(calibration),ready:true,predict(frames,target=null){
     const seq=sequence(frames);if(!seq)return {accepted:false,message:'Poucos quadros válidos para reconhecer o sinal.'};
     const scored=classes.flatMap(label=>groups.get(label).map(v=>({label,d:distance(seq,v)})));
     const ranked=classes.map(label=>{const ds=scored.filter(x=>x.label===label).map(x=>x.d).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
-    const [a,b]=ranked;
+    if(target){const chosen=ranked.find(x=>x.label===target);if(!chosen)return {accepted:false,message:'Palavra ainda não treinada.'};const other=ranked.find(x=>x.label!==target);const radius=radii.get(target);const accepted=chosen.d<=radius&&(!other||chosen.d<other.d);return {accepted,label:accepted?target:null,local:true,message:accepted?'Sinal de teste reconhecido.':'Movimento diferente das amostras de '+target+'.',diagnostics:{distance:chosen.d,threshold:radius}};}
+    const [a,b]=ranked;if(!b)return {accepted:false,message:'Apenas uma palavra treinada. Selecione-a no modo de teste individual.'};
     const neighbors=scored.sort((a,b)=>a.d-b.d).slice(0,5);
     const votes=neighbors.filter(n=>n.label===a.label).length;
     const pendingDistance=Math.min(Infinity,...pending.flatMap(([label,vs])=>vs.map(v=>distance(seq,v))));
