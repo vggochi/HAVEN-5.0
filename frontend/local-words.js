@@ -1,5 +1,5 @@
 // Experimental, browser-local template matching using actual recorded signs.
-const N=24;
+const N=32;
 function frameVector(frame){
   const out=new Array(136).fill(0);let count=0;
   for(const h of frame?.hands||[]){
@@ -16,16 +16,20 @@ function frameVector(frame){
 function sequence(frames){
   if(!Array.isArray(frames))return null;
   const v=frames.map(frameVector).filter(Boolean);
+  // Repair short handedness swaps when a single tracked hand crosses the other side.
+  for(let i=1;i<v.length-1;i++){const p=v[i-1],q=v[i],n=v[i+1];for(const k of [0,68]){const other=68-k;if(p[k+67]&&n[k+67]&&!p[other+67]&&!n[other+67]&&!q[k+67]&&q[other+67]){const d=Math.hypot(q[other+63]-p[k+63],q[other+64]-p[k+64]);if(d<.35){q.splice(k,68,...q.slice(other,other+68));q.fill(0,other,other+68);}}}}
+  // Interpolate isolated missing detections only when the same hand is visible on both sides.
+  for(const k of [0,68])for(let i=1;i<v.length-1;i++){if(!v[i][k+67]&&v[i-1][k+67]&&v[i+1][k+67]){for(let j=0;j<68;j++)v[i][k+j]=(v[i-1][k+j]+v[i+1][k+j])/2;}}
   if(v.length<8)return null;
   // Remove only stationary margins, preserving internal pauses and repeated strokes.
-  const motion=(a,b)=>Math.sqrt(a.reduce((sum,x,k)=>sum+(x-b[k])**2,0)/136);
+  const motion=(a,b)=>Math.sqrt(a.reduce((sum,x,k)=>sum+(x-b[k])**2,0)/a.length);
   const steps=v.slice(1).map((x,i)=>motion(x,v[i]));
   const peak=Math.max(...steps);
   const gate=Math.max(.025,peak*.12);
   const first=steps.findIndex(x=>x>gate);
   let last=steps.length-1;while(last>=0&&steps[last]<=gate)last--;
   const clip=first>=0&&last-first>=3?v.slice(Math.max(0,first-2),Math.min(v.length,last+4)):v;
-  const res=Array.from({length:N},(_,i)=>clip[Math.round(i*(clip.length-1)/(N-1))]);
+  const res=Array.from({length:N},(_,i)=>{const t=i*(clip.length-1)/(N-1),lo=Math.floor(t),hi=Math.min(clip.length-1,lo+1),w=t-lo;return clip[lo].map((x,k)=>{const base=k<68?0:68;return clip[lo][base+67]===clip[hi][base+67]?x*(1-w)+clip[hi][k]*w:clip[Math.round(t)][k];});});
   // Track displacement from the initial wrist position, not only absolute position.
   const origins=[0,68].map(k=>res.find(f=>f[k+67]===1)?.slice(k+63,k+66)||[0,0,0]);
   return res.map((f,i)=>{const prev=res[Math.max(0,i-1)];const extra=[];
@@ -77,8 +81,10 @@ export function buildWordModel(samples){
     const neighbors=scored.sort((a,b)=>a.d-b.d).slice(0,5);
     const votes=neighbors.filter(n=>n.label===a.label).length;
     const pendingDistance=Math.min(Infinity,...pending.flatMap(([label,vs])=>vs.map(v=>distance(seq,v))));
-    const accepted=a.d<=radii.get(a.label)&&b.d-a.d>=.018&&a.d<=b.d*.78&&votes>=4&&pendingDistance>a.d*1.15;
-    return {label:accepted?a.label:null,candidate:a.label,accepted,local:true,diagnostics:{distance:a.d,margin:b.d-a.d,votes,threshold:radii.get(a.label)},message:accepted?'Sinal identificado.':'Sinal ambíguo ou diferente das amostras. Repita o movimento completo.'};
+    const radius=radii.get(a.label), within=a.d<=radius, separated=b.d-a.d>=.018&&a.d<=b.d*.78, consensus=votes>=4, pendingClear=pendingDistance>a.d*1.15;
+    const accepted=within&&separated&&consensus&&pendingClear;
+    const reason=!within?'Movimento diferente das amostras':!pendingClear?'Sinal parecido com palavra em treinamento':!separated?'Sinais semelhantes: '+a.label+' / '+b.label:!consensus?'Amostras discordantes':'Sinal identificado';
+    return {label:accepted?a.label:null,candidate:a.label,accepted,local:true,diagnostics:{distance:a.d,margin:b.d-a.d,votes,threshold:radii.get(a.label)},message:accepted?'Sinal identificado.':reason+'. Repita o movimento completo.',reason};
   }};
 }
 export async function loadWordModel(){
