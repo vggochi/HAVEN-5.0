@@ -7,7 +7,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 
-from app.services.libras_features import frame_to_vector, sequence_to_vector
+from app.services.libras_features import frame_to_vector, sequence_to_vector, multimodal_sequence, multimodal_usable
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 MODEL_DIR = Path(os.getenv("HAVEN_MODELS_DIR", str(BACKEND_DIR / "models")))
@@ -31,10 +31,14 @@ def predict(mode: str, frames: list[dict]) -> dict:
 
     payload = load_model(str(model_path), model_path.stat().st_mtime_ns)
     classifier = payload["model"]
-    if mode == "sentences" and payload.get("mode") != "sentences":
+    if mode == "sentences" and (payload.get("mode") != "sentences" or payload.get("feature_version") != 2):
         raise ValueError("Modelo de frases incompatível.")
 
-    if mode == "letters":
+    if mode == "sentences":
+        if not multimodal_usable(frames):
+            return {"success": True, "mode": mode, "accepted": False, "label": None, "confidence": 0.0, "message": "Enquadre rosto, tronco e mãos durante a frase."}
+        vector = multimodal_sequence(frames, int(payload.get("frames", 64))).ravel()
+    elif mode == "letters":
         visible_frames = [f for f in frames if f.get("hands")]
         if not visible_frames:
             return {"success":True,"mode":mode,"accepted":False,"label":None,"confidence":0.0,"message":"Nenhuma mão detectada."}
