@@ -49,8 +49,13 @@ class RecognitionTests(unittest.TestCase):
             with patch.object(model, "MODEL_DIR", root), patch.object(model, "load_model", return_value=payload):
                 for side in ("Left", "Right"):
                     self.assertEqual(model.predict("words", make_frames(True, side))["label"], "Banheiro")
-                for frames in (make_frames(), [{"hands": []}] * 20, make_frames(True)[:7]):
+                for frames, reason in (
+                    (make_frames(), "insufficient_motion"),
+                    ([{"hands": []}] * 20, "insufficient_landmarks"),
+                    (make_frames(True)[:7], "insufficient_landmarks"),
+                ):
                     result = model.predict("words", frames)
+                    self.assertEqual(result["reason"], reason)
                     self.assertFalse(result["accepted"])
                     self.assertIsNone(result["candidate"])
                     self.assertEqual(result["message"], model.UNKNOWN_MESSAGE)

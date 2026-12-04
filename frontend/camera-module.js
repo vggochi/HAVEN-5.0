@@ -1,7 +1,8 @@
 import { drawHandOverlay } from './hand-overlay.js';
 
 const UNKNOWN = 'Sinal não identificado. Tente novamente.';
-const SAMPLE_INTERVAL = 65;
+// Match the 10 Hz landmark stream used to train and calibrate the word model.
+const SAMPLE_INTERVAL = 100;
 const QUIET_PERIOD = 400;
 const CAPTURE_LIMIT = 3200;
 
@@ -31,7 +32,7 @@ function handMotion(previous, current) {
   const mode = $('recognitionMode');
   const facing = $('cameraFacing');
   const mobile = matchMedia('(pointer: coarse)').matches;
-  let lastDetection = -Infinity;
+  let nextDetection = 0;
   const info = $('cameraRecognitionStatus') || help;
   const api = (window.HAVEN_API_URL ?? '').replace(/\/+$/, '');
   const capture = document.createElement('button');
@@ -96,7 +97,10 @@ function handMotion(previous, current) {
     } catch { if (token !== generation) return; lastHealth=performance.now(); health = null; info.textContent = 'API de reconhecimento indisponível. Confira o FastAPI.'; capture.disabled = true; }
   }
   function updateCaptureButton() {
-    capture.disabled = !active || !armed || busy || !!recording || !health?.models?.[selected()]?.ready;
+    const label = recording ? 'Finalizar sinal' : 'Reconhecer sinal';
+    if (capture.textContent !== label) capture.textContent = label;
+    const enoughFrames = !recording || recording.frames.length >= (recording.kind === 'words' ? 8 : 5);
+    capture.disabled = !active || busy || !enoughFrames || !health?.models?.[selected()]?.ready;
   }
   function cancelPrediction() {
     predictionController?.abort();
@@ -114,7 +118,15 @@ function handMotion(previous, current) {
       }, 15000, controller);
       if (controller.signal.aborted || !active || token !== generation || kind !== selected()) return;
       if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Falha na previsão.');
-      if (!data.accepted || !data.label) { info.textContent = UNKNOWN; return; }
+      if (!data.accepted || !data.label) {
+        const feedback = {
+          insufficient_landmarks: 'Perdi a visão das mãos. Mantenha-as no enquadramento durante todo o sinal.',
+          insufficient_motion: 'A captura ficou sem movimento suficiente. Faça o sinal completo.',
+          uncertain: 'Não consegui distinguir esse sinal. Tente novamente ou consulte o vocabulário abaixo.',
+        };
+        info.textContent = feedback[data.reason] || UNKNOWN;
+        return;
+      }
       output.value = kind === 'letters' ? output.value + data.label : [output.value.trim(), data.label].filter(Boolean).join(' ');
       output.dispatchEvent(new Event('input',{bubbles:true}));
       info.textContent = `Reconhecido: ${data.label} · pontuação do modelo ${(data.confidence*100).toFixed(1)}%`;
@@ -130,17 +142,22 @@ function handMotion(previous, current) {
       }
     }
   }
+  function finishCapture() {
+    const clip = recording;
+    if (!clip) return;
+    recording = null;
+    setProgress(100, false);
+    predict(clip.frames, generation, clip.kind, clip.kind === 'words');
+  }
   function captureFrame(now, hands) {
     const clip = recording;
-    if (now - clip.last >= SAMPLE_INTERVAL) {
-      const previous = clip.frames.at(-1)?.hands || [];
-      const earlier = clip.frames.at(-2)?.hands || [];
-      clip.last = now;
-      clip.frames.push({ hands });
-      if (handMotion(previous, hands) >= 0.12 || handMotion(earlier, hands) >= 0.21) {
-        clip.lastMotion = now;
-      }
+    const previous = clip.frames.at(-1)?.hands || [];
+    const earlier = clip.frames.at(-2)?.hands || [];
+    clip.frames.push({ hands });
+    if (handMotion(previous, hands) >= 0.12 || handMotion(earlier, hands) >= 0.21) {
+      clip.lastMotion = now;
     }
+    updateCaptureButton();
 
     const elapsed = now - clip.start;
     const wordModel = health?.models?.words;
@@ -152,12 +169,12 @@ function handMotion(previous, current) {
     setProgress(100 * elapsed / duration);
     if (!complete && elapsed < duration) return;
 
-    recording = null;
-    setProgress(100, false);
     if (complete) {
-      predict(clip.frames, generation, clip.kind, clip.motionCapture);
+      finishCapture();
     } else {
-      info.textContent = UNKNOWN;
+      recording = null;
+      setProgress(0, false);
+      info.textContent = 'A captura terminou antes de detectar a pausa. Você também pode usar Reconhecer sinal e depois Finalizar sinal.';
       updateCaptureButton();
     }
   }
@@ -165,8 +182,9 @@ function handMotion(previous, current) {
     if (!active) return;
     if (!video.srcObject || !video.srcObject.getVideoTracks().some(t=>t.readyState==='live')) { window.havenTranslatorCameraStop(); return; }
     const now = performance.now();
-    if (video.readyState >= 2 && last !== video.currentTime && now - lastDetection >= 65) {
-      lastDetection = now;
+    if (video.readyState >= 2 && last !== video.currentTime && now >= nextDetection) {
+      // Keep the cadence anchored between frames without attempting to catch up after a stall.
+      nextDetection += (Math.floor((now - nextDetection) / SAMPLE_INTERVAL) + 1) * SAMPLE_INTERVAL;
       last = video.currentTime;
       try {
         const result = detector.detectForVideo(video, now);
@@ -187,12 +205,12 @@ function handMotion(previous, current) {
         if (auto.checked && armed && !busy && !recording && hands.length) {
           if (selected() === 'letters') {
             beginCapture(now);
-          } else if (!leadIn.length || now - leadIn[leadIn.length - 1].time >= SAMPLE_INTERVAL) {
+          } else {
             const moving = leadIn.some(frame => handMotion(frame.hands, hands) >= 0.25);
             if (moving) {
               beginCapture(now, leadIn);
             } else {
-              leadIn.push({ hands, time: now });
+              leadIn.push({ hands });
               if (leadIn.length > 3) leadIn.shift();
             }
           }
@@ -208,30 +226,33 @@ function handMotion(previous, current) {
     }
     raf=requestAnimationFrame(loop);
   }
-  function end() { cancelPrediction(); leadIn.length=0; armed=true; absentSince=null; setHUD(0,false); setProgress(0,false); generation++; active=false; recording=null; cancelAnimationFrame(raf); capture.disabled=true; ctx.clearRect(0,0,canvas.width,canvas.height); }
+  function end() { cancelPrediction(); leadIn.length=0; armed=true; absentSince=null; setHUD(0,false); setProgress(0,false); generation++; active=false; recording=null; cancelAnimationFrame(raf); capture.disabled=true; capture.textContent = 'Reconhecer sinal'; ctx.clearRect(0,0,canvas.width,canvas.height); }
   async function attach() {
     if (active || !video.srcObject) return;
     const token = ++generation;
     active=true; info.textContent='Carregando detector de mãos…';
-    try { await load(); if (!active || token!==generation) return; last=-1; lastDetection=-Infinity; await checkModel(); if(active && token===generation) loop(); }
+    try { await load(); if (!active || token!==generation) return; last=-1; nextDetection=performance.now(); await checkModel(); if(active && token===generation) loop(); }
     catch(e){ if(token===generation){ window.havenTranslatorCameraStop(); info.textContent='Detector indisponível: '+e.message; } }
   }
   function beginCapture(now, previous = []) {
-    if (!active || !armed || busy || recording || !health?.models?.[selected()]?.ready) return;
+    if (!active || busy || recording || !health?.models?.[selected()]?.ready) return;
     const kind = selected();
     armed = false;
     capture.disabled = true;
     recording = {
-      kind, start: now, last: now - SAMPLE_INTERVAL,
+      kind, start: now,
       lastMotion: previous.length ? now : null,
-      motionCapture: previous.length > 0,
       frames: previous.map(({hands}) => ({hands})),
     };
     leadIn.length = 0;
     setProgress(0);
-    info.textContent = kind === 'letters' ? 'Mantenha a letra visível.' : 'Faça um sinal completo e faça uma breve pausa.';
+    updateCaptureButton();
+    info.textContent = kind === 'letters' ? 'Mantenha a letra visível.' : 'Faça o sinal e aguarde a pausa ou clique em Finalizar sinal.';
   }
-  capture.addEventListener('click', () => beginCapture(performance.now()));
+  capture.addEventListener('click', () => {
+    if (recording && !capture.disabled) finishCapture();
+    else beginCapture(performance.now());
+  });
   auto.addEventListener('change', () => {
     leadIn.length = 0;
     if (active && !busy && !recording) checkModel();

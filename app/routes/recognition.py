@@ -43,7 +43,7 @@ def model_status(mode: str):
             "feature_version": payload["feature_version"],
             "model_threshold": payload.get("threshold"),
             "capture_min_ms": payload.get("capture_min_ms"),
-            "capture_max_ms": payload.get("capture_max_ms"),
+            "capture_max_ms": 5800 if mode == "words" else payload.get("capture_max_ms"),
             "camera_threshold": payload.get("camera_policy", {}).get("threshold"),
             "camera_classifier": type(payload["camera_model"]).__name__ if "camera_model" in payload else None,
             "sha256": model_digest(str(path), modified),

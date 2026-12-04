@@ -119,7 +119,7 @@ def predict(mode: str, frames: list[dict], *, motion_capture: bool = False) -> d
     rejected = {
         "success": True, "mode": mode, "label": None, "candidate": None,
         "confidence": 0.0, "threshold": threshold, "margin": 0.0,
-        "accepted": False, "message": UNKNOWN_MESSAGE,
+        "accepted": False, "message": UNKNOWN_MESSAGE, "reason": "insufficient_landmarks",
     }
 
     if not frames:
@@ -134,6 +134,9 @@ def predict(mode: str, frames: list[dict], *, motion_capture: bool = False) -> d
     else:
         vector, eligible = word_features(vectors, payload["feature_version"])
         if not eligible:
+            visible = np.flatnonzero(np.any(vectors, axis=1))
+            if len(visible) >= 8 and len(visible) / (visible[-1] - visible[0] + 1) >= 0.8:
+                return {**rejected, "reason": "insufficient_motion"}
             return rejected
         probabilities = classifier.predict_proba(vector.reshape(1, -1))
 
@@ -144,7 +147,7 @@ def predict(mode: str, frames: list[dict], *, motion_capture: bool = False) -> d
     margin = float(ordered[-1] - ordered[-2])
     min_margin = float(policy.get("min_margin", MIN_MARGIN)) if mode == "words" else MIN_MARGIN
     if confidence < threshold or margin < min_margin:
-        return {**rejected, "confidence": round(confidence, 4), "margin": round(margin, 4)}
+        return {**rejected, "confidence": round(confidence, 4), "margin": round(margin, 4), "reason": "uncertain"}
     if mode == "letters":
         frame_margin = probabilities[:, best] - np.max(np.delete(probabilities, best, axis=1), axis=1)
         agreeing = (probabilities[:, best] >= threshold) & (frame_margin >= MIN_MARGIN)
@@ -155,5 +158,5 @@ def predict(mode: str, frames: list[dict], *, motion_capture: bool = False) -> d
     return {
         **rejected, "label": label, "candidate": label,
         "confidence": round(confidence, 4), "margin": round(margin, 4),
-        "accepted": True, "message": "Sinal reconhecido.",
+        "accepted": True, "message": "Sinal reconhecido.", "reason": None,
     }
