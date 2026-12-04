@@ -103,14 +103,14 @@ function handMotion(previous, current) {
     predictionController = null;
     busy = false;
   }
-  async function predict(frames, token, kind) {
+  async function predict(frames, token, kind, motionCapture) {
     const controller = new AbortController();
     predictionController = controller;
     busy = true; updateCaptureButton();
     try {
       const { response, data } = await fetchRecognition('/api/recognition/predict', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: kind, frames })
+        body: JSON.stringify({ mode: kind, frames, motion_capture: motionCapture })
       }, 15000, controller);
       if (controller.signal.aborted || !active || token !== generation || kind !== selected()) return;
       if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Falha na previsão.');
@@ -143,17 +143,19 @@ function handMotion(previous, current) {
     }
 
     const elapsed = now - clip.start;
+    const wordModel = health?.models?.words;
+    const minimum = wordModel?.capture_min_ms || 1800;
     const complete = clip.kind === 'letters'
       ? elapsed >= 850
-      : clip.frames.length >= 8 && clip.lastMotion !== null && elapsed >= 1800 && now - clip.lastMotion >= QUIET_PERIOD;
-    const duration = clip.kind === 'letters' ? 850 : CAPTURE_LIMIT;
+      : clip.frames.length >= 8 && clip.lastMotion !== null && elapsed >= minimum && now - clip.lastMotion >= QUIET_PERIOD;
+    const duration = clip.kind === 'letters' ? 850 : (wordModel?.capture_max_ms || CAPTURE_LIMIT);
     setProgress(100 * elapsed / duration);
     if (!complete && elapsed < duration) return;
 
     recording = null;
     setProgress(100, false);
     if (complete) {
-      predict(clip.frames, generation, clip.kind);
+      predict(clip.frames, generation, clip.kind, clip.motionCapture);
     } else {
       info.textContent = UNKNOWN;
       updateCaptureButton();
@@ -222,6 +224,7 @@ function handMotion(previous, current) {
     recording = {
       kind, start: now, last: now - SAMPLE_INTERVAL,
       lastMotion: previous.length ? now : null,
+      motionCapture: previous.length > 0,
       frames: previous.map(({hands}) => ({hands})),
     };
     leadIn.length = 0;

@@ -51,7 +51,7 @@ python -m unittest discover -s tests -v
 
 Em 3 de dezembro de 2026, os 17 testes da suíte passaram. A API em execução consultou o Supabase de produção e retornou 30 sinais e 12 lições publicadas. O Chromium verificou carregamento do MediaPipe, ativação, desligamento e liberação do fluxo de vídeo ao sair da tela, em viewport de 390 px, com uma fonte de vídeo de teste.
 
-O modelo de palavras atual usa o modo VIDEO do MediaPipe, normalização temporal e rejeição por confiança e margem. Em 40 clipes de dois sinalizantes reservados para teste, acertou 34 classificações antes da rejeição. A regra de produção aceitou 11 clipes, todos corretos nessa amostra. A validação presencial com webcam continua pendente. [Avaliação, vocabulário e matriz de confusão](docs/avaliacao-reconhecimento.md)
+A captura automática combina dois Extra Trees treinados com gravações reais do MINDS-Libras. Em 120 clipes de dois sinalizantes reservados, houve pelo menos um acerto para cada uma das 20 palavras. Foram 64 acertos, uma troca de palavra e 55 rejeições. [Avaliação v3 e matrizes](docs/reconhecimento-v3.md) · [Avaliação histórica da versão v2](docs/avaliacao-reconhecimento.md)
 
 O projeto é um protótipo acadêmico, não uma versão de produção homologada. Favoritos, feedback e tradução de frases completas continuam como evolução futura.
 

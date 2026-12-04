@@ -5,6 +5,11 @@ import numpy as np
 FRAMES_PER_SEQUENCE = 32
 FEATURES_PER_HAND = 67
 FEATURES_PER_FRAME = FEATURES_PER_HAND * 2
+WORD_FEATURE_COUNTS = {
+    1: FRAMES_PER_SEQUENCE * FEATURES_PER_FRAME,
+    2: FRAMES_PER_SEQUENCE * FEATURES_PER_FRAME,
+    3: (2 * 8 + 2 * 3 + 7) * FEATURES_PER_FRAME + FRAMES_PER_SEQUENCE * 3 + 2 * 3 * 4,
+}
 
 
 def hand_to_vector(hand: dict) -> np.ndarray:
@@ -84,3 +89,25 @@ def normalize_word_clip(vectors: np.ndarray) -> np.ndarray:
     wrists[visible] = (wrists[visible] - np.median(wrists[visible], axis=0)) / scale
     hands[:, :, -1][visible] /= scale
     return hands.reshape(-1, FEATURES_PER_FRAME)
+
+def summarize_word_motion(sequence: np.ndarray, raw_vectors: np.ndarray) -> np.ndarray:
+    # Keep short motion phases while making the features less sensitive to timing jitter.
+    sample = sequence.reshape(FRAMES_PER_SEQUENCE, 2, FEATURES_PER_HAND)
+    bins = sample.reshape(8, 4, 2, FEATURES_PER_HAND)
+    phase_means = bins.mean(axis=1)
+    quantiles = (0.1, 0.5, 0.9)
+    wrist_distance = sample[:, 0, 63:66] - sample[:, 1, 63:66]
+    hand_location = []
+    for hand in raw_vectors.reshape(-1, 2, FEATURES_PER_HAND).transpose(1, 0, 2):
+        visible = hand[:, -1] > 0
+        locations = np.quantile(hand[visible, 63:67], quantiles, axis=0) if visible.any() else np.zeros((3, 4))
+        hand_location.append(locations.ravel())
+    return np.concatenate([
+        phase_means.ravel(),
+        bins.std(axis=1).ravel(),
+        np.quantile(sample, quantiles, axis=0).ravel(),
+        np.quantile(np.diff(sample, axis=0), quantiles, axis=0).ravel(),
+        wrist_distance.ravel(),
+        np.abs(np.diff(phase_means, axis=0)).ravel(),
+        *hand_location,
+    ]).astype(np.float32)

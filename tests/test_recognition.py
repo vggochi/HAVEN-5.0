@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from app.services import libras_model as model
-from app.services.libras_features import frame_to_vector, sequence_to_vector
+from app.services.libras_features import WORD_FEATURE_COUNTS, frame_to_vector, sequence_to_vector
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from download_minds import select_rows
 
@@ -97,6 +97,19 @@ class RecognitionTests(unittest.TestCase):
         self.assertTrue(eligible)
         np.testing.assert_allclose(original, transformed, atol=3e-6)
 
+    def test_camera_policy_requires_motion_and_does_not_change_direct_calls(self):
+        classifier = ControlledClassifier(["Banheiro", "Vacina"], [.3, .7], WORD_FEATURE_COUNTS[3])
+        camera_classifier = ControlledClassifier(["Banheiro", "Vacina"], [.7, .3], WORD_FEATURE_COUNTS[3])
+        payload = {
+            "model": classifier, "mode": "words", "feature_version": 3, "frames": 32,
+            "threshold": .8, "camera_policy": {"threshold": .65, "min_margin": .15},
+            "camera_model": camera_classifier,
+        }
+        with patch.object(model, "model_for_mode", return_value=(None, None, payload)):
+            self.assertFalse(model.predict("words", make_frames(True))["accepted"])
+            self.assertEqual(model.predict("words", make_frames(True), motion_capture=True)["label"], "Banheiro")
+            self.assertFalse(model.predict("words", make_frames(), motion_capture=True)["accepted"])
+
     def test_bundled_word_vocabulary(self):
         path = Path(__file__).resolve().parents[1] / 'models' / 'words.joblib'
         payload = model.load_model(str(path), path.stat().st_mtime_ns)
@@ -106,7 +119,7 @@ class RecognitionTests(unittest.TestCase):
             'Espelho', 'Esquina', 'Filho', 'Maçã', 'Medo', 'Ruim',
             'Sapo', 'Vacina', 'Vontade',
         })
-        self.assertEqual(payload['model'].n_features_in_, 32 * 134)
+        self.assertEqual(payload['model'].n_features_in_, WORD_FEATURE_COUNTS[payload['feature_version']])
         self.assertGreater(payload['threshold'], 0)
         self.assertLessEqual(payload['threshold'], 1)
 

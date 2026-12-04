@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import argparse
+import json
 import sys
 import csv
 import urllib.request
@@ -196,7 +197,13 @@ def main():
     extraction = parser.add_mutually_exclusive_group()
     extraction.add_argument("--keyframes", action="store_true", help="Extrai quadros-chave para modelos legados.")
     extraction.add_argument("--tracking", action="store_true", help="Usa modo VIDEO do MediaPipe e normalização temporal v2 (FFmpeg).")
+    parser.add_argument("--landmarks-output", type=Path,
+                        help="Guarda os quadros detectados por vídeo para a calibração da câmera.")
     args = parser.parse_args()
+    if args.landmarks_output:
+        if not args.tracking:
+            parser.error("--landmarks-output requer --tracking.")
+        args.landmarks_output.mkdir(parents=True, exist_ok=True)
     extractor = extract_keyframes if args.keyframes else extract_video
     cache_version = "v1-keyframes768" if args.keyframes else "v1-resize960"
 
@@ -254,7 +261,14 @@ def main():
                 cached = cache / (key + ".npy")
                 valid = True
                 if args.tracking:
-                    feature, valid = tracked_features(extract_tracked_frames(video_path))
+                    frames = extract_tracked_frames(video_path)
+                    feature, valid = tracked_features(frames)
+                    if args.landmarks_output:
+                        stem = video_path.stem
+                        name = stem if stem.startswith(f"{signer}-") else f"{signer}-{stem}"
+                        (args.landmarks_output / f"{name}.json").write_text(
+                            json.dumps(frames, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+                        )
                 elif cached.exists():
                     feature = np.load(cached, allow_pickle=False)
                 else:

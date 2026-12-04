@@ -12,9 +12,11 @@ from app.services.libras_features import (
     FEATURES_PER_FRAME,
     FEATURES_PER_HAND,
     FRAMES_PER_SEQUENCE,
+    WORD_FEATURE_COUNTS,
     frame_to_vector,
     normalize_word_clip,
     resample_vectors,
+    summarize_word_motion,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -53,12 +55,11 @@ def model_for_mode(mode: str):
         raise IncompatibleModelError("Formato de modelo inválido.")
     classifier = payload.get("model")
     classes = list(getattr(classifier, "classes_", []))
-    expected = FEATURES_PER_FRAME
-    if mode == "words":
-        expected *= FRAMES_PER_SEQUENCE
+    feature_version = payload.get("feature_version")
+    expected = WORD_FEATURE_COUNTS.get(feature_version, 0) if mode == "words" else FEATURES_PER_FRAME
     if (
         payload.get("mode") != mode
-        or payload.get("feature_version") not in ({1, 2} if mode == "words" else {1})
+        or feature_version not in (WORD_FEATURE_COUNTS if mode == "words" else {1})
         or (mode == "words" and payload.get("frames") != FRAMES_PER_SEQUENCE)
         or getattr(classifier, "n_features_in_", 0) != expected
         or not callable(getattr(classifier, "predict_proba", None))
@@ -68,6 +69,14 @@ def model_for_mode(mode: str):
         or (mode == "letters" and any(len(c) != 1 or c not in "ABCDEFGHIKLMNOPQRSTUVWXY" for c in classes))
     ):
         raise IncompatibleModelError("Modelo incompatível com os landmarks do HAVEN.")
+    camera_classifier = payload.get("camera_model")
+    if camera_classifier is not None and (
+        mode != "words"
+        or getattr(camera_classifier, "n_features_in_", 0) != expected
+        or list(getattr(camera_classifier, "classes_", [])) != classes
+        or not callable(getattr(camera_classifier, "predict_proba", None))
+    ):
+        raise IncompatibleModelError("Classificador de câmera incompatível.")
     return path, modified, payload
 
 
@@ -88,18 +97,23 @@ def enough_word_motion(vectors: np.ndarray) -> bool:
 def word_features(vectors: np.ndarray, version: int) -> tuple[np.ndarray, bool]:
     visible = np.flatnonzero(np.any(vectors, axis=1))
     if not len(visible):
-        return resample_vectors(vectors), False
+        return np.zeros(WORD_FEATURE_COUNTS[version], dtype=np.float32), False
     clip = vectors[visible[0]:visible[-1] + 1]
     eligible = len(visible) >= 8 and len(visible) / len(clip) >= 0.8 and enough_word_motion(clip)
-    if version == 2:
-        clip = normalize_word_clip(clip)
-    return resample_vectors(clip), eligible
+    sequence = resample_vectors(normalize_word_clip(clip) if version >= 2 else clip)
+    if version == 3:
+        sequence = summarize_word_motion(sequence, vectors)
+    return sequence, eligible
 
 
-def predict(mode: str, frames: list[dict]) -> dict:
+def predict(mode: str, frames: list[dict], *, motion_capture: bool = False) -> dict:
     _, _, payload = model_for_mode(mode)
     classifier = payload["model"]
-    model_threshold = float(payload.get("threshold", DEFAULT_THRESHOLD))
+    use_camera = mode == "words" and motion_capture
+    if use_camera:
+        classifier = payload.get("camera_model", classifier)
+    policy = payload.get("camera_policy", payload) if use_camera else payload
+    model_threshold = float(policy.get("threshold", DEFAULT_THRESHOLD))
     configured = float(os.getenv("HAVEN_RECOGNITION_THRESHOLD", str(model_threshold)))
     threshold = max(model_threshold, configured)
     rejected = {
@@ -128,7 +142,8 @@ def predict(mode: str, frames: list[dict]) -> dict:
     confidence = float(average[best])
     ordered = np.sort(average)
     margin = float(ordered[-1] - ordered[-2])
-    if confidence < threshold or margin < MIN_MARGIN:
+    min_margin = float(policy.get("min_margin", MIN_MARGIN)) if mode == "words" else MIN_MARGIN
+    if confidence < threshold or margin < min_margin:
         return {**rejected, "confidence": round(confidence, 4), "margin": round(margin, 4)}
     if mode == "letters":
         frame_margin = probabilities[:, best] - np.max(np.delete(probabilities, best, axis=1), axis=1)

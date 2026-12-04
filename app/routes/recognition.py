@@ -29,6 +29,7 @@ class Frame(BaseModel):
 class PredictRequest(BaseModel):
     mode: Literal["letters", "words"]
     frames: list[Frame] = Field(min_length=1, max_length=64)
+    motion_capture: bool = False
 
 
 def model_status(mode: str):
@@ -41,6 +42,10 @@ def model_status(mode: str):
             "classifier": type(classifier).__name__,
             "feature_version": payload["feature_version"],
             "model_threshold": payload.get("threshold"),
+            "capture_min_ms": payload.get("capture_min_ms"),
+            "capture_max_ms": payload.get("capture_max_ms"),
+            "camera_threshold": payload.get("camera_policy", {}).get("threshold"),
+            "camera_classifier": type(payload["camera_model"]).__name__ if "camera_model" in payload else None,
             "sha256": model_digest(str(path), modified),
         }
     except FileNotFoundError:
@@ -75,7 +80,7 @@ def recognition_predict(payload: PredictRequest):
     ]
 
     try:
-        return predict(payload.mode, frames)
+        return predict(payload.mode, frames, motion_capture=payload.motion_capture)
     except (FileNotFoundError, IncompatibleModelError) as exc:
         raise HTTPException(status_code=503, detail="Modelo de reconhecimento indisponível.") from exc
     except ValueError as exc:
