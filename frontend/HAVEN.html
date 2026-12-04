@@ -3165,7 +3165,7 @@ const directVideos = words.filter(w =>
       const STORE = 'samples';
       const labels = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
-      const wordLabels=['Eu','Querer','Água','Banheiro','Ajuda','Obrigado','Olá','Cinco','Filho','Vacina'];
+      const wordLabels=['Eu','Querer','Água','Banheiro','Ajuda','Obrigado','Olá','Cinco','Filho','Vacina','Precisar','Estar','Bem','Não','Ir','Gostar','Você','Nós','Ter','Comer','Beber','Comida','Café','Escola','Casa','Trabalho','Libras','Entender','Falar','Poder','Ajudar'];
       function updateLabels(){labelSelect.replaceChildren(new Option('Selecione um sinal',''));const words=$('#sampleCategory').value==='palavras';for(const label of words?wordLabels:labels)labelSelect.add(new Option(words?label:'Letra '+label,label));updateRecordButton();}
       labels.forEach(letter => {
         const option = document.createElement('option');
@@ -3380,7 +3380,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=12"></script>
+  <script type="module" src="camera-module.js?v=13"></script>
 
 </body>
 
