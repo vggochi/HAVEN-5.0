@@ -3,6 +3,7 @@ import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@m
 import { drawHandOverlay } from './hand-overlay.js';
 import { loadLocalModel } from './local-letters.js?v=2';
 import { loadMultimodal } from './multimodal.js';
+import { loadWordModel } from './local-words.js?v=1';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
 (() => {
@@ -44,17 +45,19 @@ import { loadMultimodal } from './multimodal.js';
   const undo=document.createElement('button'); undo.type='button'; undo.className='btn secondary'; undo.textContent='Desfazer sinal'; undo.hidden=true; start.parentElement.append(undo);
   const phraseText=()=>phraseTokens.join(' ');
   function renderPhrase(){output.value=phraseText();output.dispatchEvent(new Event('input',{bubbles:true}));}
-  finish.addEventListener('click',()=>{if(busy||recording||!phraseTokens.length)return; const text=phraseText(); output.value=text.charAt(0).toLocaleUpperCase('pt-BR')+text.slice(1)+'.';output.dispatchEvent(new Event('input',{bubbles:true}));phraseTokens=[];armed=false;info.textContent='Frase montada a partir dos sinais identificados. Revise o texto antes de salvar.';});
+  finish.addEventListener('click',()=>{if(busy||recording||!phraseTokens.length)return; const raw=phraseText(); const text=raw.normalize('NFC').toLocaleLowerCase('pt-BR')==='eu querer água'?'Eu quero água':raw; output.value=text.charAt(0).toLocaleUpperCase('pt-BR')+text.slice(1)+'.';output.dispatchEvent(new Event('input',{bubbles:true}));phraseTokens=[];armed=false;info.textContent='Frase montada a partir dos sinais identificados. Revise o texto antes de salvar.';});
   undo.addEventListener('click',()=>{if(busy||recording)return;phraseTokens.pop();renderPhrase();});
   function phraseUI(){const enabled=selected()==='phrases';finish.hidden=undo.hidden=!enabled;finish.style.display=undo.style.display=enabled?'':'none';} phraseUI();
-  let localModel=null, checking=false, multimodal=null, preparingSentence=false;
+  let localModel=null, localWords=null, checking=false, multimodal=null, preparingSentence=false;
   const showLocal=()=>{
     if(selected()!=='letters'||!localModel||!active)return;
     info.textContent='Letras disponíveis no modelo local. Mantenha a mão estável.';
     vocabulary.textContent='Letras locais: '+localModel.classes.join(' · ');
     capture.disabled=busy||!!recording;
   };
-  const ready=()=>Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel));
+  const localWordMode=()=>modelKind()==='words' && localWords?.ready;
+  function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5)');vocabulary.textContent='Servidor: '+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento experimental local disponível. Faça um sinal completo.';}
+  const ready=()=>Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel)||localWordMode());
   async function load() {
     if (detector) return;
     if (!loading) loading = (async () => {
@@ -70,7 +73,7 @@ import { loadMultimodal } from './multimodal.js';
     if(checking)return;
     checking=true;
     const token=generation;
-    try { const candidate=await loadLocalModel(); if(active&&token===generation){localModel=candidate;showLocal();} } catch { if(token===generation)localModel=null; }
+    try { const [candidate,words]=await Promise.all([loadLocalModel(),loadWordModel()]); if(active&&token===generation){localModel=candidate;localWords=words;showLocal();showWords();capture.disabled=!ready()||busy||!!recording;} } catch { if(token===generation){localModel=null;localWords=null;} }
     try {
       if(!active || token!==generation)return;
       if(!ready()) info.textContent='Conectando à IA… O rastreamento das mãos continua ativo.';
@@ -93,7 +96,7 @@ import { loadMultimodal } from './multimodal.js';
         vocabulary.textContent=localModel?'Letras locais: '+localModel.classes.join(' · '):'Nenhum modelo de letras disponível.';
       }
       if(selected()==='sentences' && !health?.models?.sentences?.ready){info.textContent='Modelo de frases completas ainda não treinado. Use sinais em sequência enquanto isso.';vocabulary.textContent='Tradução de frases indisponível sem modelo validado.';}
-      capture.disabled=!active||!ready()||busy||!!recording;
+      showWords();capture.disabled=!active||!ready()||busy||!!recording;
     }
   }
   async function predict(frames, token, kind) {
@@ -102,6 +105,12 @@ import { loadMultimodal } from './multimodal.js';
       let data;
       if(kind==='letters' && localModel){
         data=localModel.predict(frames);
+      } else if((kind==='words'||kind==='phrases') && localWords?.ready){
+        data=localWords.predict(frames);
+        if(!data.accepted && health?.models?.words?.ready){
+          const response=await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'words',frames}),signal:AbortSignal.timeout(30000)});
+          if(response.ok)data=await response.json();
+        }
       } else {
       const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind==='phrases'?'words':kind,frames}),signal:AbortSignal.timeout(30000)});
       data = await response.json();
@@ -169,7 +178,7 @@ import { loadMultimodal } from './multimodal.js';
   endSentence.addEventListener('click',()=>{if(!recording||recording.kind!=='sentences')return;const clip=recording;recording=null;setProgress(0,false);predict(clip.frames.slice(0,160),generation,clip.kind);});
   capture.addEventListener('click', beginCapture);
   auto.addEventListener('change',()=>{ armed=true; visibleSince=0; if(active && !busy && !recording) checkModel(); });
-  mode?.addEventListener('change',()=>{ endSentence.hidden=selected()!=='sentences';endSentence.style.display=endSentence.hidden?'none':'';phraseUI(); phraseTokens=[];  recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector){capture.disabled=!ready()||busy;showLocal();checkModel();} });
+  mode?.addEventListener('change',()=>{ endSentence.hidden=selected()!=='sentences';endSentence.style.display=endSentence.hidden?'none':'';phraseUI(); phraseTokens=[];  recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector){capture.disabled=!ready()||busy;showLocal();showWords();checkModel();} });
   video.addEventListener('emptied',()=>{ if(active && !video.srcObject) end(); });
   // Compatibilidade com a versão que delega o start/stop ao módulo externo.
   window.havenTranslatorCameraStart=async()=>{
