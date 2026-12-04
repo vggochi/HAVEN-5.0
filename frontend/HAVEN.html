@@ -2186,7 +2186,7 @@
           data-go="aprendizado"><img class="nav-icon" src="assets/icons/aprendizado.png" alt=""
             aria-hidden="true">Aprendizado</button><button class="nav-item" data-go="historico"><img class="nav-icon"
             src="assets/icons/historico.png" alt="" aria-hidden="true">Histórico</button>
-        <div class="nav-label">Administração</div><button class="nav-item" id="adminNav" data-go="admin" hidden><span class="nav-icon" aria-hidden="true">⚙️</span>Cadastro de sinais</button>
+        <div class="nav-label">Treinamento</div><button class="nav-item" id="adminNav" data-go="admin"><span class="nav-icon" aria-hidden="true">⚙️</span>Treinar câmera</button>
         <div class="nav-label">Conta</div><button class="nav-item" data-go="perfil"><img class="nav-icon"
             src="assets/icons/perfil.png" alt="" aria-hidden="true">Perfil e configurações</button>
         <div class="side-foot">Comunicação acessível para todos.</div>
@@ -2390,11 +2390,11 @@
         <section class="view" id="view-admin">
           <div class="page-head">
             <div>
-              <div class="eyebrow">Área restrita · Base de dados</div>
+              <div class="eyebrow">Treinamento · Base local</div>
               <h1>Cadastro de sinais</h1>
               <p>Registre amostras do alfabeto manual para construir a base de treinamento do HAVEN.</p>
             </div>
-            <span class="pill">Acesso administrativo</span>
+            <span class="pill">Treinamento local</span>
           </div>
           <div class="admin-note" style="margin-bottom:18px"><strong>Como funciona:</strong> a câmera identifica até duas mãos e acompanha 21 pontos de referência por mão. Ao gravar, o HAVEN salva uma sequência desses pontos vinculada à letra escolhida. Nesta primeira versão, os dados ficam neste navegador e podem ser exportados em JSON; ainda não são enviados ao Supabase.</div>
           <div class="admin-camera-grid">
@@ -2643,7 +2643,7 @@
       }
       function go(name) {
         const id = ({ inicio: 'inicio', tradutor: 'tradutor', texto: 'texto', aprendizado: 'aprendizado', historico: 'historico', perfil: 'perfil', admin: 'admin', login: 'login' })[name] || 'inicio';
-        if (id === 'admin' && !isAdminUser()) { notify('Esta área é restrita à equipe administradora.'); return go('inicio'); }
+        // This view only collects consented samples in this browser; it grants no administrative permissions.
         if (['tradutor', 'texto', 'aprendizado', 'historico', 'perfil'].includes(id) && !token()) {
           if (id === 'aprendizado') {/* consulta pública permitida */ }
           else if (id === 'tradutor' || id === 'texto') {/* ferramentas abertas; salvar exige login */ }
@@ -2659,6 +2659,7 @@
         if (id === 'texto') loadCatalog();
         if (id === 'perfil') loadProfile().catch(e => notify(e.message));
         if (id !== 'tradutor') window.havenTranslatorCameraStop?.();
+        if (id !== 'admin') window.havenCollectorStop?.();
         if (id === 'admin') window.havenAdminRefresh?.();
         if (id === 'inicio') loadDashboard().catch(() => { });
       }
@@ -2672,7 +2673,7 @@
       function setAuthUI() {
         const logged = hasSession();
         const adminButton = $('#adminNav');
-        if (adminButton) adminButton.hidden = !isAdminUser();
+        if (adminButton) adminButton.hidden = false;
         $('#authButton').textContent = logged ? 'Minha conta' : 'Entrar';
         if (currentUser) {
           const name = profileData?.nome_exibicao || currentUser.user_metadata?.nome_exibicao || currentUser.email?.split('@')[0] || 'Minha conta';
@@ -3354,6 +3355,7 @@ function drawResult(result) {
       $('#refreshSamples').addEventListener('click', refreshSamples);
       $('#exportSamples').addEventListener('click', () => exportSamples().catch(error => { recordStatus.textContent = error.message; }));
       window.havenAdminRefresh = refreshSamples;
+      window.havenCollectorStop = stopCamera;
       refreshSamples();
       window.addEventListener('beforeunload', stopCamera);
     })();
