@@ -2413,7 +2413,7 @@
             </div>
             <div class="card">
               <h2 class="section-title">Nova amostra</h2>
-              <div class="field"><label for="sampleCategory">Categoria</label><select id="sampleCategory"><option value="alfabeto_manual">Alfabeto manual</option></select></div>
+              <div class="field"><label for="sampleCategory">Categoria</label><select id="sampleCategory"><option value="alfabeto_manual">Alfabeto manual</option><option value="palavras">Sinais individuais</option></select></div>
               <div class="field"><label for="sampleLabel">Qual sinal está sendo feito?</label><select id="sampleLabel"><option value="">Selecione uma letra</option></select></div>
               <div class="field"><label for="sampleContributor">Código do participante (opcional)</label><input id="sampleContributor" maxlength="60" placeholder="Ex.: participante-01"></div>
               <div class="field"><label style="display:flex;align-items:flex-start;gap:9px;font-weight:600"><input id="sampleConsent" type="checkbox" style="width:auto;margin-top:3px"> Confirmo que o participante autorizou a gravação desta amostra para pesquisa e desenvolvimento do HAVEN.</label></div>
@@ -3165,6 +3165,8 @@ const directVideos = words.filter(w =>
       const STORE = 'samples';
       const labels = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
+      const wordLabels=['Eu','Querer','Água','Banheiro','Ajuda','Obrigado','Olá','Cinco','Filho','Vacina'];
+      function updateLabels(){labelSelect.replaceChildren(new Option('Selecione um sinal',''));const words=$('#sampleCategory').value==='palavras';for(const label of words?wordLabels:labels)labelSelect.add(new Option(words?label:'Letra '+label,label));updateRecordButton();}
       labels.forEach(letter => {
         const option = document.createElement('option');
         option.value = letter;
@@ -3324,7 +3326,7 @@ function drawResult(result) {
           };
           try {
             await storeSample(sample);
-            recordStatus.textContent = `Amostra da letra ${sample.label} salva com ${sample.frame_count} quadros.`;
+            recordStatus.textContent = `Amostra de ${sample.label} salva com ${sample.frame_count} quadros.`;
             await refreshSamples();
           } catch (error) {
             recordStatus.textContent = 'Não foi possível salvar no armazenamento local: ' + error.message;
@@ -3337,7 +3339,7 @@ function drawResult(result) {
           $('#sampleTotal').textContent = samples.length;
           const counts = samples.reduce((acc, sample) => (acc[sample.label] = (acc[sample.label] || 0) + 1, acc), {});
           const entries = Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0]));
-          $('#sampleList').innerHTML = entries.length ? entries.map(([label, count]) => `<div class="sample-row"><span><strong>Letra ${label}</strong></span><span>${count} amostra(s)</span></div>`).join('') : '<div class="empty">Nenhuma amostra registrada neste navegador.</div>';
+          $('#sampleList').innerHTML = entries.length ? entries.map(([label, count]) => `<div class="sample-row"><span><strong>${label}</strong></span><span>${count} amostra(s)</span></div>`).join('') : '<div class="empty">Nenhuma amostra registrada neste navegador.</div>';
         } catch (error) {
           $('#sampleList').innerHTML = '<div class="empty">Não foi possível ler as amostras locais.</div>';
         }
@@ -3356,6 +3358,7 @@ function drawResult(result) {
       startButton.addEventListener('click', async () => { try { await startCamera(); } catch (error) { recordStatus.textContent = error.message; } });
       stopButton.addEventListener('click', stopCamera);
       recordButton.addEventListener('click', beginRecording);
+      $('#sampleCategory').addEventListener('change',updateLabels);
       labelSelect.addEventListener('change', updateRecordButton);
       $('#sampleConsent').addEventListener('change', updateRecordButton);
       $('#refreshSamples').addEventListener('click', refreshSamples);
@@ -3376,7 +3379,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=10"></script>
+  <script type="module" src="camera-module.js?v=11"></script>
 
 </body>
 
