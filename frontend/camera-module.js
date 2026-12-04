@@ -4,6 +4,7 @@ import { drawHandOverlay } from './hand-overlay.js';
 import { loadLocalModel } from './local-letters.js?v=2';
 import { loadMultimodal } from './multimodal.js';
 import { loadWordModel } from './local-words.js?v=1';
+import { formatPhrase } from './phrase-grammar.mjs?v=1';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
 (() => {
@@ -43,9 +44,9 @@ import { loadWordModel } from './local-words.js?v=1';
   let phraseTokens=[];
   const finish=document.createElement('button'); finish.type='button'; finish.className='btn secondary'; finish.textContent='Finalizar frase'; finish.hidden=true; start.parentElement.append(finish);
   const undo=document.createElement('button'); undo.type='button'; undo.className='btn secondary'; undo.textContent='Desfazer sinal'; undo.hidden=true; start.parentElement.append(undo);
-  const phraseText=()=>phraseTokens.join(' ');
+  const phraseText=()=>formatPhrase(phraseTokens,{final:false}).text;
   function renderPhrase(){output.value=phraseText();output.dispatchEvent(new Event('input',{bubbles:true}));}
-  finish.addEventListener('click',()=>{if(busy||recording||!phraseTokens.length)return; const raw=phraseText(); const text=raw.normalize('NFC').toLocaleLowerCase('pt-BR')==='eu querer água'?'Eu quero água':raw; output.value=text.charAt(0).toLocaleUpperCase('pt-BR')+text.slice(1)+'.';output.dispatchEvent(new Event('input',{bubbles:true}));phraseTokens=[];armed=false;info.textContent='Frase montada a partir dos sinais identificados. Revise o texto antes de salvar.';});
+  finish.addEventListener('click',()=>{if(busy||recording||!phraseTokens.length)return; const result=formatPhrase(phraseTokens);output.value=result.text;output.dispatchEvent(new Event('input',{bubbles:true}));phraseTokens=[];armed=false;info.textContent=result.review?'Frase composta com estrutura não prevista. Revise os sinais e o texto antes de salvar.':'Frase organizada em português. Revise o resultado antes de salvar.';});
   undo.addEventListener('click',()=>{if(busy||recording)return;phraseTokens.pop();renderPhrase();});
   function phraseUI(){const enabled=selected()==='phrases';finish.hidden=undo.hidden=!enabled;finish.style.display=undo.style.display=enabled?'':'none';} phraseUI();
   let localModel=null, localWords=null, checking=false, multimodal=null, preparingSentence=false;
