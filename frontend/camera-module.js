@@ -1,7 +1,7 @@
 import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
 
 import { drawHandOverlay } from './hand-overlay.js';
-import { loadLocalModel } from './local-letters.js';
+import { loadLocalModel } from './local-letters.js?v=2';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
 (() => {
@@ -38,6 +38,12 @@ import { loadLocalModel } from './local-letters.js';
   const setProgress = (value, show=true) => { if (progress) { progress.hidden=!show; progress.firstElementChild.style.width=`${Math.max(0,Math.min(100,value))}%`; } };
   const selected = () => mode?.value === 'letters' ? 'letters' : 'words';
   let localModel=null, checking=false;
+  const showLocal=()=>{
+    if(selected()!=='letters'||!localModel||!active)return;
+    info.textContent='Letras disponíveis no modelo local. Mantenha a mão estável.';
+    vocabulary.textContent='Letras locais: '+localModel.classes.join(' · ');
+    capture.disabled=busy||!!recording;
+  };
   const ready=()=>Boolean(health?.models?.[selected()]?.ready || (selected()==='letters' && localModel));
   async function load() {
     if (detector) return;
@@ -54,7 +60,7 @@ import { loadLocalModel } from './local-letters.js';
     if(checking)return;
     checking=true;
     const token=generation;
-    try { localModel=await loadLocalModel(); } catch { localModel=null; }
+    try { const candidate=await loadLocalModel(); if(active&&token===generation){localModel=candidate;showLocal();} } catch { if(token===generation)localModel=null; }
     try {
       if(!active || token!==generation)return;
       if(!ready()) info.textContent='Conectando à IA… O rastreamento das mãos continua ativo.';
@@ -72,8 +78,8 @@ import { loadLocalModel } from './local-letters.js';
     finally {
       checking=false;
       if(!active || token!==generation)return;
-      if(selected()==='letters' && !health?.models?.letters?.ready){
-        info.textContent=localModel?'Reconhecimento local experimental ativo. Mantenha a letra estável.':'Grave pelo menos 5 amostras válidas de cada uma de 2 ou mais letras no painel administrativo deste navegador.';
+      if(selected()==='letters' && (localModel || !health?.models?.letters?.ready)){
+        info.textContent=localModel?'Reconhecimento local experimental ativo. Mantenha a letra estável.':'Modelo de letras não disponível. No mesmo navegador, grave 5 amostras válidas de cada uma de pelo menos 2 letras no painel de treinamento; depois volte ao tradutor.';
         vocabulary.textContent=localModel?'Letras locais: '+localModel.classes.join(' · '):'Nenhum modelo de letras disponível.';
       }
       capture.disabled=!active||!ready()||busy||!!recording;
@@ -83,7 +89,7 @@ import { loadLocalModel } from './local-letters.js';
     busy = true; capture.disabled = true;
     try {
       let data;
-      if(kind==='letters' && !health?.models?.letters?.ready && localModel){
+      if(kind==='letters' && localModel){
         data=localModel.predict(frames);
       } else {
       const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind,frames}),signal:AbortSignal.timeout(30000)});
@@ -143,7 +149,7 @@ import { loadLocalModel } from './local-letters.js';
   }
   capture.addEventListener('click', beginCapture);
   auto.addEventListener('change',()=>{ armed=true; visibleSince=0; if(active && !busy && !recording) checkModel(); });
-  mode?.addEventListener('change',()=>{ recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector) checkModel(); });
+  mode?.addEventListener('change',()=>{ recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector){capture.disabled=!ready()||busy;showLocal();checkModel();} });
   video.addEventListener('emptied',()=>{ if(active && !video.srcObject) end(); });
   // Compatibilidade com a versão que delega o start/stop ao módulo externo.
   window.havenTranslatorCameraStart=async()=>{
