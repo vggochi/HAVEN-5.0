@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 
-from app.services.libras_model import predict, MODEL_DIR, load_model
+from app.services.libras_model import IncompatibleModelError, model_digest, model_for_mode, predict
 
 router = APIRouter(prefix="/api/recognition", tags=["Reconhecimento de Libras"])
 
@@ -32,12 +32,19 @@ class PredictRequest(BaseModel):
 
 
 def model_status(mode: str):
-    path = MODEL_DIR / f"{mode}.joblib"
-    if not path.is_file():
-        return {"ready": False, "classes": []}
     try:
-        payload = load_model(str(path), path.stat().st_mtime_ns)
-        return {"ready": True, "classes": [str(x) for x in payload["model"].classes_]}
+        path, modified, payload = model_for_mode(mode)
+        classifier = payload["model"]
+        return {
+            "ready": True,
+            "classes": [str(label) for label in classifier.classes_],
+            "classifier": type(classifier).__name__,
+            "feature_version": payload["feature_version"],
+            "model_threshold": payload.get("threshold"),
+            "sha256": model_digest(str(path), modified),
+        }
+    except FileNotFoundError:
+        return {"ready": False, "classes": []}
     except Exception:
         return {"ready": False, "classes": [], "error": "Modelo incompatível ou inválido"}
 
@@ -69,8 +76,8 @@ def recognition_predict(payload: PredictRequest):
 
     try:
         return predict(payload.mode, frames)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Modelo ainda não treinado.") from exc
+    except (FileNotFoundError, IncompatibleModelError) as exc:
+        raise HTTPException(status_code=503, detail="Modelo de reconhecimento indisponível.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

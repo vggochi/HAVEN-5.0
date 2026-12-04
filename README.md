@@ -51,9 +51,7 @@ python -m unittest discover -s tests -v
 
 Em 3 de dezembro de 2026, os 17 testes da suíte passaram. A API em execução consultou o Supabase de produção e retornou 30 sinais e 12 lições publicadas. O Chromium verificou carregamento do MediaPipe, ativação, desligamento e liberação do fluxo de vídeo ao sair da tela, em viewport de 390 px, com uma fonte de vídeo de teste.
 
-O modelo foi ajustado com 160 clipes de oito sinalizantes da base MINDS-Libras. Na avaliação, dois desses sinalizantes ficaram fora do treino e da calibração. Foram 29 acertos entre 36 clipes antes da filtragem. Com o limiar de 0,23 e a margem mínima de 0,10, o modelo aceitou 26 clipes, acertou 24 e rejeitou 10. Depois da avaliação, o modelo distribuído foi ajustado com os 160 clipes. A avaliação usa gravações da base e a demonstração presencial ainda depende de validação com webcam.
-
-Para treinar com vídeos locais mais rapidamente, `python scripts/extract_minds_features.py --keyframes` usa o FFmpeg. A extração padrão usa OpenCV. O comando de treino protege o vocabulário atual ao salvar sobre um modelo existente. Use um caminho separado com `--output` para experimentar um subconjunto. O artefato guarda os nomes dos vídeos utilizados. [Revisão da base](https://huggingface.co/datasets/ibmectech/minds-libras-raw/tree/a881a5a4330ec8b00bf6c80618f02fc66345f379)
+O modelo de palavras atual usa o modo VIDEO do MediaPipe, normalização temporal e rejeição por confiança e margem. Em 40 clipes de dois sinalizantes reservados para teste, acertou 34 classificações antes da rejeição. A regra de produção aceitou 11 clipes, todos corretos nessa amostra. A validação presencial com webcam continua pendente. [Avaliação, vocabulário e matriz de confusão](docs/avaliacao-reconhecimento.md)
 
 O projeto é um protótipo acadêmico, não uma versão de produção homologada. Favoritos, feedback e tradução de frases completas continuam como evolução futura.
 

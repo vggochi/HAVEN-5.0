@@ -3,14 +3,33 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from app.services import libras_model as model
-from app.services.libras_features import sequence_to_vector
+from app.services.libras_features import frame_to_vector, sequence_to_vector
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from download_minds import select_rows
 
 class ControlledClassifier:
-    classes_ = np.array(['Banheiro','Vacina'])
-    def __init__(self,p): self.p=p
-    def predict_proba(self,X): return np.array([self.p])
+    def __init__(self, classes, probabilities, features):
+        self.classes_ = np.array(classes)
+        self.probabilities = np.atleast_2d(probabilities)
+        self.n_features_in_ = features
+
+    def predict_proba(self, X):
+        return np.broadcast_to(self.probabilities, (len(X), len(self.classes_)))
+
+
+def make_frames(moving=False, side="Right"):
+    return [
+        {"hands": [{
+            "handedness": side,
+            "landmarks": [
+                {"x": point * 0.01 + (frame * 0.02 if moving else 0),
+                 "y": point * 0.02, "z": 0}
+                for point in range(21)
+            ],
+        }]}
+        for frame in range(20)
+    ]
+
 
 class RecognitionTests(unittest.TestCase):
     def test_balanced_selection(self):
@@ -20,16 +39,63 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(len({x['user_id'] for x in result}),3)
     def test_features_shape(self):
         self.assertEqual(sequence_to_vector([{'hands':[]}]*10).shape,(32*134,))
-    def test_model_contract(self):
-        # Artificial landmarks + controlled classifier test the decision path only, not recognition accuracy.
-        frames=[{'hands':[{'handedness':'Right','landmarks':[{'x':i*.01,'y':i*.02,'z':0} for i in range(21)]}]} for _ in range(20)]
+
+    def test_words_require_motion_and_margin(self):
+        classifier = ControlledClassifier(["Banheiro", "Vacina"], [.9, .1], 32 * 134)
+        payload = {"model": classifier, "mode": "words", "feature_version": 1, "frames": 32}
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);(root/'words.joblib').touch()
-            with patch.object(model,'MODEL_DIR',root),patch.object(model,'load_model',return_value={'model':ControlledClassifier([.9,.1]),'frames':32}):
-                self.assertEqual(model.predict('words',frames)['label'],'Banheiro')
-                self.assertFalse(model.predict('words',[{'hands':[]}]*20)['accepted'])
-            with patch.object(model,'MODEL_DIR',root),patch.object(model,'load_model',return_value={'model':ControlledClassifier([.51,.49]),'frames':32}):
-                self.assertFalse(model.predict('words',frames)['accepted'])
+            root = Path(d)
+            (root / "words.joblib").touch()
+            with patch.object(model, "MODEL_DIR", root), patch.object(model, "load_model", return_value=payload):
+                for side in ("Left", "Right"):
+                    self.assertEqual(model.predict("words", make_frames(True, side))["label"], "Banheiro")
+                for frames in (make_frames(), [{"hands": []}] * 20, make_frames(True)[:7]):
+                    result = model.predict("words", frames)
+                    self.assertFalse(result["accepted"])
+                    self.assertIsNone(result["candidate"])
+                    self.assertEqual(result["message"], model.UNKNOWN_MESSAGE)
+                classifier.probabilities = np.array([[.54, .46]])
+                payload["threshold"] = .52
+                with patch.dict(model.os.environ, {"HAVEN_RECOGNITION_THRESHOLD": ".52"}):
+                    self.assertFalse(model.predict("words", make_frames(True))["accepted"])
+
+    def test_letters_require_agreement_and_compatible_classes(self):
+        classifier = ControlledClassifier(["A", "B"], [[.97, .03]] * 15 + [[.2, .8]] * 5, 134)
+        payload = {"model": classifier, "mode": "letters", "feature_version": 1}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "letters.joblib").touch()
+            with patch.object(model, "MODEL_DIR", root), patch.object(model, "load_model", return_value=payload):
+                self.assertFalse(model.predict("letters", make_frames())["accepted"])
+                classifier.probabilities = np.array([[.97, .03]])
+                self.assertEqual(model.predict("letters", make_frames())["label"], "A")
+                payload["classes"] = ["B", "A"]
+                with self.assertRaises(model.IncompatibleModelError):
+                    model.predict("letters", make_frames())
+
+    def test_v2_word_features_preserve_orientation_and_remove_global_scale(self):
+        frames = make_frames(True)
+        for frame in frames:
+            other = make_frames(side="Left")[0]["hands"][0]
+            frame["hands"].insert(0, other)
+
+        def vector(frames):
+            values = np.stack([frame_to_vector(frame["hands"]) for frame in frames])
+            return model.word_features(values, 2)
+
+        original, eligible = vector(frames)
+        self.assertTrue(eligible)
+        self.assertTrue(np.any(original.reshape(32, 2, 67)[:, 0]))
+        self.assertTrue(np.any(original.reshape(32, 2, 67)[:, 1]))
+        # Same geometry translated and viewed at a different scale.
+        for frame in frames:
+            for hand in frame["hands"]:
+                for point in hand["landmarks"]:
+                    point["x"] = point["x"] * .5 + .25
+                    point["y"] = point["y"] * .5 + .15
+        transformed, eligible = vector(frames)
+        self.assertTrue(eligible)
+        np.testing.assert_allclose(original, transformed, atol=3e-6)
 
     def test_bundled_word_vocabulary(self):
         path = Path(__file__).resolve().parents[1] / 'models' / 'words.joblib'

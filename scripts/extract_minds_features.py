@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 import argparse
 import sys
 import csv
@@ -17,7 +18,10 @@ import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
-from app.services.libras_features import sequence_to_vector, FRAMES_PER_SEQUENCE
+from app.services.libras_features import (
+    FRAMES_PER_SEQUENCE, frame_to_vector, sequence_to_vector,
+)
+from app.services.libras_model import word_features
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
@@ -141,12 +145,57 @@ def extract_keyframes(path: Path, landmarker) -> np.ndarray:
     return sequence_to_vector(frames[visible[0]:visible[-1] + 1])
 
 
+def extract_tracked_frames(path: Path) -> list[dict]:
+    capture = cv2.VideoCapture(str(path))
+    native_width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+    native_height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    capture.release()
+    if min(native_width, native_height) <= 0:
+        raise ValueError("Vídeo sem dimensões válidas")
+    width = min(640, native_width)
+    height = max(2, 2 * round(native_height * width / native_width / 2))
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-threads", "1", "-i", str(path), "-an",
+            "-vf", f"fps=10,scale={width}:{height}", "-filter_threads", "1",
+            "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ],
+        timeout=60,
+    )
+    model_path = Path("models/hand_landmarker.task")
+    options = vision.HandLandmarkerOptions(
+        base_options=python.BaseOptions(model_asset_path=str(model_path)),
+        running_mode=vision.RunningMode.VIDEO,
+        num_hands=2,
+        min_hand_detection_confidence=0.5,
+        min_hand_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
+    )
+    with vision.HandLandmarker.create_from_options(options) as landmarker:
+        return [
+            result_to_frame(landmarker.detect_for_video(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), index * 100,
+            ))
+            for index, rgb in enumerate(np.frombuffer(raw, dtype=np.uint8).reshape(-1, height, width, 3))
+        ]
+
+
+def tracked_features(frames: list[dict]) -> tuple[np.ndarray, bool]:
+    if not frames:
+        raise ValueError("Vídeo sem quadros decodificados")
+    vectors = np.stack([frame_to_vector(frame["hands"]) for frame in frames])
+    return word_features(vectors, 2)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", default="datasets/minds-libras")
     parser.add_argument("--output", default="datasets/minds-libras/features.npz")
     parser.add_argument("--limit", type=int, default=0, help="0 = todos; útil para teste inicial")
-    parser.add_argument("--keyframes", action="store_true", help="Acelera a extração de vídeos MINDS-Libras com FFmpeg.")
+    parser.add_argument("--repetition", type=int, help="Limita a repetição ao ler os nomes oficiais dos vídeos.")
+    extraction = parser.add_mutually_exclusive_group()
+    extraction.add_argument("--keyframes", action="store_true", help="Extrai quadros-chave para modelos legados.")
+    extraction.add_argument("--tracking", action="store_true", help="Usa modo VIDEO do MediaPipe e normalização temporal v2 (FFmpeg).")
     args = parser.parse_args()
     extractor = extract_keyframes if args.keyframes else extract_video
     cache_version = "v1-keyframes768" if args.keyframes else "v1-resize960"
@@ -154,14 +203,19 @@ def main():
     dataset_dir = Path(args.dataset)
     csv_path = dataset_dir / "annotations.csv"
     if not csv_path.exists():
-        # Nomes oficiais: 01AcontecerSinalizador01-1.mp4
         import re
-        candidates = sorted(dataset_dir.rglob("*.mp4"))
         rows = []
-        for path in candidates:
-            match = re.fullmatch(r"\d+(.+?)Sinalizador(\d+)-(\d+)\.mp4", path.name, re.I)
-            if match:
-                rows.append({"class": match[1], "user_id": match[2], "video_id": path.name})
+        for path in sorted(dataset_dir.rglob("*.mp4")):
+            original = re.fullmatch(r"(?:Sinalizador\d+-)?(\d+)-\d+(.+?)_(\d+)RGB\.mp4", path.name, re.I)
+            mirror = re.fullmatch(r"\d+(.+?)Sinalizador(\d+)-(\d+)\.mp4", path.name, re.I)
+            if original:
+                signer, label, repetition = original.groups()
+            elif mirror:
+                label, signer, repetition = mirror.groups()
+            else:
+                continue
+            if args.repetition is None or int(repetition) == args.repetition:
+                rows.append({"class": label, "user_id": f"Sinalizador{int(signer):02}", "video_id": path.name})
         if not rows:
             raise SystemExit(f"Nenhum vídeo MINDS-Libras encontrado em {dataset_dir}. Coloque os vídeos e, se disponível, annotations.csv nessa pasta.")
     else:
@@ -175,13 +229,14 @@ def main():
 
     cache = dataset_dir / "feature-cache"
     cache.mkdir(exist_ok=True)
-    X, y, groups, paths = [], [], [], []
+    X, y, groups, paths, eligible = [], [], [], [], []
     # Filter downloaded files before applying the limit.
     rows = [r for r in rows if locate_video(dataset_dir, str(r.get("video_id", "")), str(r.get("video_name", "")))]
     if args.limit:
         rows = rows[:args.limit]
 
-    with create_landmarker(model_path) as landmarker:
+    detector = nullcontext() if args.tracking else create_landmarker(model_path)
+    with detector as landmarker:
         for i, row in enumerate(rows, 1):
             label = str(row.get("class", "")).strip()
             video_id = str(row.get("video_id", "")).strip()
@@ -197,12 +252,16 @@ def main():
                 stat = video_path.stat()
                 key = hashlib.sha256(f"{cache_version}:{video_path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
                 cached = cache / (key + ".npy")
-                if cached.exists():
+                valid = True
+                if args.tracking:
+                    feature, valid = tracked_features(extract_tracked_frames(video_path))
+                elif cached.exists():
                     feature = np.load(cached, allow_pickle=False)
                 else:
                     feature = extractor(video_path, landmarker)
                     np.save(cached, feature, allow_pickle=False)
                 X.append(feature)
+                eligible.append(valid)
                 y.append(label)
                 groups.append(signer)
                 paths.append(str(video_path))
@@ -221,6 +280,8 @@ def main():
         y=np.array(y),
         groups=np.array(groups),
         paths=np.array(paths),
+        feature_version=2 if args.tracking else 1,
+        eligible=np.array(eligible, dtype=bool),
     )
     print(f"\nSalvo: {out}")
     print(f"Amostras processadas: {len(X)}")

@@ -20,7 +20,8 @@ def hand_to_vector(hand: dict) -> np.ndarray:
     )
     wrist = pts[0].copy()
     scale = float(np.linalg.norm(pts[9, :2] - wrist[:2]))
-    scale = max(scale, 1e-5)
+    if not np.isfinite(pts).all() or scale < 1e-5:
+        return np.zeros(FEATURES_PER_HAND, dtype=np.float32)
     relative = (pts - wrist) / scale
     vector = np.concatenate([relative.reshape(-1), wrist, np.array([scale], dtype=np.float32)])
     return vector.astype(np.float32)
@@ -56,6 +57,30 @@ def sequence_to_vector(frames: list[dict], n_frames: int = FRAMES_PER_SEQUENCE) 
     if not frames:
         raise ValueError("A sequência precisa conter frames.")
 
-    indices = np.linspace(0, len(frames) - 1, n_frames).round().astype(int)
-    vectors = [frame_to_vector(frames[i].get("hands", [])) for i in indices]
-    return np.concatenate(vectors).astype(np.float32)
+    return resample_vectors(np.stack([frame_to_vector(frame.get("hands")) for frame in frames]), n_frames)
+
+
+def resample_vectors(vectors: np.ndarray, n_frames: int = FRAMES_PER_SEQUENCE) -> np.ndarray:
+    indices = np.linspace(0, len(vectors) - 1, n_frames).round().astype(int)
+    return vectors[indices].reshape(-1)
+
+
+def normalize_word_clip(vectors: np.ndarray) -> np.ndarray:
+    """Crop motion and normalize wrist trajectories and relative hand size."""
+    hands = vectors.reshape(-1, 2, FEATURES_PER_HAND).copy()
+    visible = hands[:, :, -1] > 0
+    scale = np.median(hands[:, :, -1][visible])
+    wrists = hands[:, :, 63:66]
+    displacement = np.linalg.norm(np.diff(wrists[:, :, :2], axis=0) / scale, axis=-1)
+    shape_xy = hands[:, :, :63].reshape(-1, 2, 21, 3)[..., :2]
+    shape_change = np.linalg.norm(np.diff(shape_xy, axis=0), axis=-1).mean(axis=-1)
+    motion = (displacement + shape_change) * (visible[1:] & visible[:-1])
+    moving = np.flatnonzero(motion.max(axis=1) > 0.22)
+    if len(moving):
+        hands = hands[max(0, moving[0] - 2):moving[-1] + 4]
+        visible = hands[:, :, -1] > 0
+        wrists = hands[:, :, 63:66]
+
+    wrists[visible] = (wrists[visible] - np.median(wrists[visible], axis=0)) / scale
+    hands[:, :, -1][visible] /= scale
+    return hands.reshape(-1, FEATURES_PER_FRAME)
