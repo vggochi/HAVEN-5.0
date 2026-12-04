@@ -3147,6 +3147,7 @@ const directVideos = words.filter(w =>
     import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
     import { drawHandOverlay } from './hand-overlay.js';
     import { loadMultimodal } from './multimodal.js';
+    import { sequence as validateWordSequence } from './local-words.js?v=5';
 
     (() => {
       const $ = (selector) => document.querySelector(selector);
@@ -3320,6 +3321,7 @@ function drawResult(result) {
             recordStatus.textContent = 'Poucos quadros com mãos detectadas. Tente novamente com as mãos bem visíveis.';
             return;
           }
+          if(capturedCategory==='palavras'&&!validateWordSequence(recordingFrames)){recordStatus.textContent='Amostra inválida para reconhecimento. Mantenha as mãos visíveis e repita o sinal completo.';return;}
           const sample = {
             id: crypto.randomUUID(),
             schema_version: 1,
@@ -3389,7 +3391,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=18"></script>
+  <script type="module" src="camera-module.js?v=19"></script>
 
 </body>
 
