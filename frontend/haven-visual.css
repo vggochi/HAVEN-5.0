@@ -80,8 +80,8 @@ body:before { z-index:-1; opacity:.38; background-image:linear-gradient(#a5bde51
 .haven-footer-brand strong { color:white;font-size:25px;letter-spacing:.13em; }
 .haven-footer p { max-width:400px;font-size:13px;line-height:1.7;color:#c5d7f1; }
 .haven-squad { display:flex;align-items:center;gap:15px;margin-bottom:18px; }
-.haven-squad-logo { display:grid;place-items:center;flex:0 0 76px;width:76px;height:76px;background:#ffffff12;border:1px dashed #9fcbff7d;border-radius:18px;overflow:hidden; }
-.haven-squad-logo img { display:block;width:100%;height:100%;object-fit:contain;padding:6px; }
+.haven-squad-logo { display:grid;place-items:center;flex:0 0 clamp(88px,12vw,112px);width:clamp(88px,12vw,112px);aspect-ratio:1;height:auto;min-width:0;background:#ffffff12;border:1px solid #9fcbff55;border-radius:18px;overflow:hidden;box-shadow:0 8px 20px #0003; }
+.haven-squad-logo img { display:block;box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;object-position:center;padding:3px; }
 .haven-squad-logo img[hidden],.haven-squad-logo span[hidden] { display:none!important; }
 .haven-squad-logo span { text-align:center;font-size:10px;font-weight:800;line-height:1.5;letter-spacing:.08em;color:#bcd6ff;padding:6px; }
 .haven-squad h2 { margin:0;color:white;font-size:clamp(19px,2vw,26px);letter-spacing:-.02em; }
