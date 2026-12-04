@@ -70,13 +70,15 @@ export function buildWordModel(samples){
   for(const [k,v] of groups){if(v.length<5)groups.delete(k);else groups.set(k,v.slice(-20));}
   const classes=[...groups.keys()].sort();
   if(classes.length<2)return {classes:[],counts,totals,ready:false};
-  const radii=new Map();
+  const radii=new Map(), calibration=new Map();
   for(const [k,vs] of groups){
     const matrix=vs.map(()=>[]);for(let i=0;i<vs.length;i++)for(let j=i+1;j<vs.length;j++){const d=distance(vs[i],vs[j]);matrix[i].push(d);matrix[j].push(d);}
     const ds=matrix.map(row=>{row.sort((a,b)=>a-b);return (row[0]+row[1]+row[2])/3;});
-    radii.set(k,Math.min(.30,Math.max(.035,median(ds)*1.8)));
+    const ordered=[...ds].sort((a,b)=>a-b), typical=median(ds), upper=ordered[Math.floor((ordered.length-1)*.8)];
+    const radius=Math.min(.30,Math.max(.035,typical*1.8,upper*1.25));
+    radii.set(k,radius);calibration.set(k,{typical,upper,radius});
   }
-  return {classes,counts,totals,ready:true,predict(frames){
+  return {classes,counts,totals,calibration:Object.fromEntries(calibration),ready:true,predict(frames){
     const seq=sequence(frames);if(!seq)return {accepted:false,message:'Poucos quadros válidos para reconhecer o sinal.'};
     const scored=classes.flatMap(label=>groups.get(label).map(v=>({label,d:distance(seq,v)})));
     const ranked=classes.map(label=>{const ds=scored.filter(x=>x.label===label).map(x=>x.d).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
@@ -84,7 +86,11 @@ export function buildWordModel(samples){
     const neighbors=scored.sort((a,b)=>a.d-b.d).slice(0,5);
     const votes=neighbors.filter(n=>n.label===a.label).length;
     const pendingDistance=Math.min(Infinity,...pending.flatMap(([label,vs])=>vs.map(v=>distance(seq,v))));
-    const radius=radii.get(a.label), within=a.d<=radius, separated=b.d-a.d>=.018&&a.d<=b.d*.78, consensus=votes>=4, pendingClear=pendingDistance>a.d*1.15;
+    const radius=radii.get(a.label), within=a.d<=radius, gap=b.d-a.d;
+    // Allow well-separated, internally diverse classes without weakening ambiguous matches.
+    const separated=gap>=Math.max(.012,Math.min(.025,radius*.15))&&a.d<=b.d*.80;
+    const consensus=votes>=4||(votes===3&&a.d<=radius*.75&&a.d<=b.d*.60);
+    const pendingClear=pendingDistance>a.d*1.15;
     const accepted=within&&separated&&consensus&&pendingClear;
     const reason=!within?'Movimento diferente das amostras':!pendingClear?'Sinal parecido com palavra em treinamento':!separated?'Sinais semelhantes: '+a.label+' / '+b.label:!consensus?'Amostras discordantes':'Sinal identificado';
     return {label:accepted?a.label:null,candidate:a.label,accepted,local:true,diagnostics:{distance:a.d,margin:b.d-a.d,votes,threshold:radii.get(a.label)},message:accepted?'Sinal identificado.':reason+'. Repita o movimento completo.',reason};
