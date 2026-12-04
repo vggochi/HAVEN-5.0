@@ -1,0 +1,68 @@
+// Experimental, browser-local template matching using actual recorded signs.
+const N=24;
+function frameVector(frame){
+  const out=new Array(136).fill(0);let count=0;
+  for(const h of frame?.hands||[]){
+    const side=String(h.handedness).toLowerCase(), p=h.landmarks;
+    if(!['left','right'].includes(side)||p?.length!==21||!p.every(q=>[q.x,q.y,q.z].every(Number.isFinite)))continue;
+    const scale=Math.hypot(p[9].x-p[0].x,p[9].y-p[0].y);
+    if(scale<.015)continue;
+    const v=p.flatMap(q=>[(q.x-p[0].x)/scale,(q.y-p[0].y)/scale,(q.z-p[0].z)/scale]);
+    v.push(p[0].x*3,p[0].y*3,p[0].z,scale*3,1);
+    out.splice(side==='left'?0:68,68,...v);count++;
+  }
+  return count?out:null;
+}
+function sequence(frames){
+  if(!Array.isArray(frames))return null;
+  const v=frames.map(frameVector).filter(Boolean);
+  if(v.length<8)return null;
+  return Array.from({length:N},(_,i)=>v[Math.round(i*(v.length-1)/(N-1))]);
+}
+function distance(a,b){
+  // Banded dynamic time warping accommodates different signing speeds.
+  let prev=new Array(N+1).fill(Infinity);prev[0]=0;
+  for(let i=1;i<=N;i++){
+    const row=new Array(N+1).fill(Infinity);
+    for(let j=Math.max(1,i-5);j<=Math.min(N,i+5);j++){
+      let sum=0;for(let k=0;k<136;k++)sum+=(a[i-1][k]-b[j-1][k])**2;
+      row[j]=Math.sqrt(sum/136)+Math.min(prev[j],row[j-1],prev[j-1]);
+    }
+    prev=row;
+  }
+  return prev[N]/N;
+}
+const median=xs=>[...xs].sort((a,b)=>a-b)[Math.floor(xs.length/2)];
+export function buildWordModel(samples){
+  const groups=new Map();
+  for(const s of samples){
+    if(s.category!=='palavras'||typeof s.label!=='string'||!s.label.trim())continue;
+    const seq=sequence(s.frames);if(!seq)continue;
+    const label=s.label.trim();if(!groups.has(label))groups.set(label,[]);
+    groups.get(label).push(seq);
+  }
+  const counts=Object.fromEntries([...groups].map(([k,v])=>[k,v.length]));
+  for(const [k,v] of groups){if(v.length<5)groups.delete(k);else groups.set(k,v.slice(-30));}
+  const classes=[...groups.keys()].sort();
+  if(classes.length<2)return {classes:[],counts,ready:false};
+  const radii=new Map();
+  for(const [k,vs] of groups){
+    const ds=vs.map((v,i)=>Math.min(...vs.filter((_,j)=>i!==j).map(w=>distance(v,w))));
+    radii.set(k,Math.min(.28,Math.max(.035,median(ds)*2.2)));
+  }
+  return {classes,counts,ready:true,predict(frames){
+    const seq=sequence(frames);if(!seq)return {accepted:false,message:'Poucos quadros válidos para reconhecer o sinal.'};
+    const ranked=classes.map(label=>{const ds=groups.get(label).map(v=>distance(seq,v)).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
+    const [a,b]=ranked;
+    return {label:a.label,accepted:a.d<=radii.get(a.label)&&b.d-a.d>=.018&&a.d<=b.d*.82,local:true,message:'Sinal local incerto. Repita o movimento completo.'};
+  }};
+}
+export async function loadWordModel(){
+  const samples=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open('haven-sign-dataset',1);
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('samples'))req.result.createObjectStore('samples',{keyPath:'id'});};
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{const db=req.result;const tx=db.transaction('samples','readonly');const read=tx.objectStore('samples').getAll();read.onsuccess=()=>resolve(read.result||[]);read.onerror=()=>reject(read.error);tx.oncomplete=()=>db.close();tx.onabort=()=>db.close();};
+  });
+  return buildWordModel(samples);
+}
