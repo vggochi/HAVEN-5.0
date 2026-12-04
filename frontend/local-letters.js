@@ -22,21 +22,23 @@ function representative(frames){
 export function buildLocalModel(samples){
   const groups=new Map();
   for(const sample of samples){
-    if(!STATIC.has(sample.label)||!Array.isArray(sample.frames))continue;
+    if(sample.category!=='alfabeto_manual'||!STATIC.has(sample.label)||!Array.isArray(sample.frames))continue;
     const v=representative(sample.frames);
     if(!v)continue;
     if(!groups.has(sample.label))groups.set(sample.label,[]);
     groups.get(sample.label).push(v);
   }
+  const counts=Object.fromEntries([...groups].map(([label,vs])=>[label,vs.length]));
+  const pending=[...groups].filter(([label,vs])=>vs.length<5);
   for(const [label,vs] of groups)if(vs.length<5)groups.delete(label);
   const classes=[...groups.keys()].sort();
-  if(classes.length<2)return null;
+  if(classes.length<2)return {classes,counts,ready:false};
   const radii=new Map();
   for(const [label,vs] of groups){
     const nearest=vs.map((v,i)=>Math.min(...vs.filter((_,j)=>j!==i).map(w=>distance(v,w))));
     radii.set(label,Math.min(.35,Math.max(.065,median(nearest)*2)));
   }
-  return {classes,predict(frames){
+  return {classes,counts,ready:true,predict(frames){
     const v=representative(frames);
     if(!v)return {accepted:false};
     const ranked=classes.map(label=>{
@@ -44,7 +46,8 @@ export function buildLocalModel(samples){
       return {label,d:(ds[0]+ds[1]+ds[2])/3};
     }).sort((a,b)=>a.d-b.d);
     const [a,b]=ranked;
-    return {label:a.label,accepted:a.d<=radii.get(a.label)&&b.d-a.d>=.025&&a.d<=b.d*.8,local:true};
+    const pendingDistance=Math.min(Infinity,...pending.flatMap(([label,vs])=>vs.map(w=>distance(v,w))));
+    return {label:a.label,accepted:a.d<=radii.get(a.label)&&b.d-a.d>=.025&&a.d<=b.d*.8&&pendingDistance>a.d*1.15,local:true};
   }};
 }
 export async function loadLocalModel(){
