@@ -3229,7 +3229,7 @@ function drawResult(result) {
               landmarks: points.map(point => ({ x: point.x, y: point.y, z: point.z }))
             }));
             if (hands.length) recordingFrames.push({ elapsed_ms: Math.round(performance.now() - recordingStartedAt), hands });
-            nextFrameAt = performance.now() + 100;
+            nextFrameAt = performance.now() + 50;
           }
         }
         raf = requestAnimationFrame(frameLoop);
@@ -3304,7 +3304,8 @@ function drawResult(result) {
         nextFrameAt = recordingStartedAt;
         recordButton.disabled = true;
         recordButton.textContent = 'Gravando…';
-        recordStatus.textContent = ['J','Z'].includes(labelSelect.value) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha o sinal estável por 3 segundos.';
+        const duration=capturedCategory==='palavras'?4500:3000;
+        recordStatus.textContent = capturedCategory==='palavras'?'Execute o sinal completo uma vez, do início ao fim, em até 4,5 segundos.': ['J','Z'].includes(capturedLabel) ? 'Execute o movimento completo da letra durante 3 segundos.' : 'Mantenha a letra estável por 3 segundos.';
         recordingTimer = setTimeout(async () => {
           recording = false;
           recordButton.textContent = '● Gravar amostra';
@@ -3319,7 +3320,7 @@ function drawResult(result) {
             category: capturedCategory,
             label: capturedLabel,
             contributor_code: capturedContributor,
-            capture_duration_ms: 3000,
+            capture_duration_ms: duration,
             frames: recordingFrames,
             frame_count: recordingFrames.length,
             created_at: new Date().toISOString(),
@@ -3332,7 +3333,7 @@ function drawResult(result) {
           } catch (error) {
             recordStatus.textContent = 'Não foi possível salvar no armazenamento local: ' + error.message;
           }
-        }, 3000);
+        }, duration);
       }
       async function refreshSamples() {
         try {
@@ -3380,7 +3381,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=15"></script>
+  <script type="module" src="camera-module.js?v=16"></script>
 
 </body>
 
