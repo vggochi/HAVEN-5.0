@@ -56,8 +56,9 @@ import { loadWordModel } from './local-words.js?v=1';
     capture.disabled=busy||!!recording;
   };
   const localWordMode=()=>modelKind()==='words' && localWords?.ready;
-  function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5)');vocabulary.textContent='Servidor: '+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento experimental local disponível. Faça um sinal completo.';}
-  const ready=()=>Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel)||localWordMode());
+  const wordSamplesPending=()=>modelKind()==='words' && Object.keys(localWords?.counts||{}).length>0 && !localWords?.ready;
+  function showWords(){if(modelKind()!=='words')return;const remote=health?.models?.words?.ready?health.models.words.classes:[];const local=localWords?.ready?localWords.classes:[];const pending=Object.entries(localWords?.counts||{}).filter(([k,n])=>n<5||!localWords.ready).map(([k,n])=>k+' ('+n+'/5)');vocabulary.textContent=(localWords?.ready?'Servidor (não utilizado no modo local): ':'Servidor: ')+(remote.join(' · ')||'indisponível')+' | Treinados neste navegador: '+(local.join(' · ')||'nenhum')+(pending.length?' | Em treinamento: '+pending.join(' · '):'');if(localWords?.ready)info.textContent='Reconhecimento experimental local disponível. Faça um sinal completo.';else if(wordSamplesPending())info.textContent='Treinamento local incompleto: grave 5 amostras válidas de cada uma de pelo menos 2 palavras.';}
+  const ready=()=>!wordSamplesPending() && Boolean(health?.models?.[modelKind()]?.ready || (selected()==='letters' && localModel)||localWordMode());
   async function load() {
     if (detector) return;
     if (!loading) loading = (async () => {
@@ -107,10 +108,8 @@ import { loadWordModel } from './local-words.js?v=1';
         data=localModel.predict(frames);
       } else if((kind==='words'||kind==='phrases') && localWords?.ready){
         data=localWords.predict(frames);
-        if(!data.accepted && health?.models?.words?.ready){
-          const response=await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'words',frames}),signal:AbortSignal.timeout(30000)});
-          if(response.ok)data=await response.json();
-        }
+        // Local and remote models have different vocabularies. Never reinterpret a rejected local sign as a remote class.
+        if(!data.accepted) data={accepted:false,message:'Sinal local não identificado com segurança. Repita o movimento ou grave mais amostras.'};
       } else {
       const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind==='phrases'?'words':kind,frames}),signal:AbortSignal.timeout(30000)});
       data = await response.json();
