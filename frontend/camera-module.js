@@ -1,6 +1,7 @@
 import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
 
 import { drawHandOverlay } from './hand-overlay.js';
+import { loadLocalModel } from './local-letters.js';
 
 // Camada visual e captura; mantém o protocolo de reconhecimento original.
 (() => {
@@ -36,6 +37,8 @@ import { drawHandOverlay } from './hand-overlay.js';
   };
   const setProgress = (value, show=true) => { if (progress) { progress.hidden=!show; progress.firstElementChild.style.width=`${Math.max(0,Math.min(100,value))}%`; } };
   const selected = () => mode?.value === 'letters' ? 'letters' : 'words';
+  let localModel=null, checking=false;
+  const ready=()=>Boolean(health?.models?.[selected()]?.ready || (selected()==='letters' && localModel));
   async function load() {
     if (detector) return;
     if (!loading) loading = (async () => {
@@ -48,6 +51,10 @@ import { drawHandOverlay } from './hand-overlay.js';
     await loading;
   }
   async function checkModel() {
+    if(checking)return;
+    checking=true;
+    const kind=selected();
+    try { localModel=await loadLocalModel(); } catch { localModel=null; }
     try {
       const r = await fetch(api+'/api/recognition/health', {signal:AbortSignal.timeout(5000)});
       if (!r.ok) throw Error('Rota indisponível');
@@ -58,20 +65,34 @@ import { drawHandOverlay } from './hand-overlay.js';
       vocabulary.textContent = model?.ready ? 'Vocabulário treinado: '+model.classes.join(' · ') : 'O desenho das mãos não significa que o modelo de Libras esteja disponível.';
       capture.disabled = !active || !model?.ready || busy || !!recording;
     } catch { lastHealth=performance.now(); health = null; info.textContent = 'API de reconhecimento indisponível. Confira o FastAPI.'; capture.disabled = true; }
+    finally {
+      checking=false;
+      if(selected()==='letters' && !health?.models?.letters?.ready){
+        info.textContent=localModel?'Reconhecimento local experimental ativo. Mantenha a letra estável.':'Grave pelo menos 5 amostras válidas de cada uma de 2 ou mais letras no painel administrativo deste navegador.';
+        vocabulary.textContent=localModel?'Letras locais: '+localModel.classes.join(' · '):'Nenhum modelo de letras disponível.';
+      }
+      capture.disabled=!active||!ready()||busy||!!recording;
+    }
   }
   async function predict(frames, token, kind) {
     busy = true; capture.disabled = true;
     try {
+      let data;
+      if(kind==='letters' && !health?.models?.letters?.ready && localModel){
+        data=localModel.predict(frames);
+      } else {
       const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind,frames}),signal:AbortSignal.timeout(10000)});
-      const data = await response.json();
+      data = await response.json();
       if (!active || token !== generation || kind !== selected()) return;
       if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Falha na previsão.');
+      }
+      if (!active || token !== generation || kind !== selected()) return;
       if (!data.accepted || !data.label) { info.textContent = 'Sinal não identificado. Retire as mãos e tente novamente.'; return; }
       output.value = kind === 'letters' ? output.value + data.label : [output.value.trim(), data.label].filter(Boolean).join(' ');
       output.dispatchEvent(new Event('input',{bubbles:true}));
-      info.textContent = `Reconhecido: ${data.label} · pontuação do modelo ${(data.confidence*100).toFixed(1)}%`;
+      info.textContent = data.local ? `Reconhecido: ${data.label} · modelo local experimental` : `Reconhecido: ${data.label} · pontuação do modelo ${(data.confidence*100).toFixed(1)}%`;
     } catch (e) { if (token === generation) info.textContent = e.message; }
-    finally { busy = false; capture.disabled = !active || !health?.models?.[selected()]?.ready; }
+    finally { busy = false; capture.disabled = !active || !ready(); }
   }
   function loop() {
     if (!active) return;
@@ -88,8 +109,8 @@ import { drawHandOverlay } from './hand-overlay.js';
         if (now-lastSample >= 65) { lastSample=now; preRoll.push({time:now,hands}); preRoll=preRoll.filter(f=>now-f.time<=450); }
         if (hands.length) { if (!visibleSince) visibleSince=now; absentSince=0; }
         else { visibleSince=0; if(!absentSince) absentSince=now; if(now-absentSince>700 && !recording && !busy) armed=true; }
-        if (auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>120 && health?.models?.[selected()]?.ready) beginCapture();
-        if(!recording && !busy && !health?.models?.[selected()]?.ready && now-lastHealth>10000) { lastHealth=now; checkModel(); }
+        if (auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>120 && ready()) beginCapture();
+        if(!recording && !busy && !ready() && now-lastHealth>10000) { lastHealth=now; checkModel(); }
         if(recording) setProgress(100*(now-recording.start)/recording.duration);
         status.textContent = hands.length ? 'Mãos detectadas' : 'Procurando mãos';
         if (recording && now-recording.last >= 65) { recording.last=now; recording.frames.push({hands}); }
@@ -110,10 +131,10 @@ import { drawHandOverlay } from './hand-overlay.js';
     catch(e){ if(token===generation){ window.havenTranslatorCameraStop(); info.textContent='Detector indisponível: '+e.message; } }
   }
   function beginCapture() {
-    if (!active || busy || recording || !health?.models?.[selected()]?.ready) return;
+    if (!active || busy || recording || !ready()) return;
     const kind=selected(); armed=false; capture.disabled=true;
     const now=performance.now(); recording={kind,start:now,last:now,frames:preRoll.filter(f=>f.hands.length).map(({hands})=>({hands})),duration:kind==='letters'?1600:3300};
-    setProgress(0); info.textContent=kind==='letters'?'Faça a letra completa, incluindo o movimento se houver.':'Faça um sinal completo agora (3,3 segundos).';
+    setProgress(0); info.textContent=kind==='letters'?'Mantenha a letra estática visível.':'Faça um sinal completo agora (3,3 segundos).';
   }
   capture.addEventListener('click', beginCapture);
   auto.addEventListener('change',()=>{ armed=true; visibleSince=0; if(active && !busy && !recording) checkModel(); });
