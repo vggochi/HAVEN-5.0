@@ -12,7 +12,7 @@ import { loadLocalModel } from './local-letters.js';
   if (![video, canvas, box, start, stop, output, help, status].every(Boolean)) return;
   const mode = $('recognitionMode');
   const info = $('cameraRecognitionStatus') || help;
-  const api = (window.HAVEN_API_URL || (location.port === '8000' ? location.origin : 'http://127.0.0.1:8000')).replace(/\/+$/, '');
+  const api = (window.HAVEN_API_URL || ((['localhost','127.0.0.1'].includes(location.hostname) && location.port !== '8000') ? 'http://127.0.0.1:8000' : location.origin)).replace(/\/+$/, '');
   const capture = document.createElement('button');
   capture.type = 'button'; capture.className = 'btn secondary';
   capture.textContent = 'Reconhecer sinal'; capture.disabled = true;
@@ -53,20 +53,25 @@ import { loadLocalModel } from './local-letters.js';
   async function checkModel() {
     if(checking)return;
     checking=true;
-    const kind=selected();
+    const token=generation;
     try { localModel=await loadLocalModel(); } catch { localModel=null; }
     try {
-      const r = await fetch(api+'/api/recognition/health', {signal:AbortSignal.timeout(5000)});
+      if(!active || token!==generation)return;
+      if(!ready()) info.textContent='Conectando à IA… O rastreamento das mãos continua ativo.';
+      const r = await fetch(api+'/api/recognition/health', {signal:AbortSignal.timeout(60000)});
       if (!r.ok) throw Error('Rota indisponível');
-      health = await r.json();
+      const nextHealth = await r.json();
+      if(!active || token!==generation)return;
+      health = nextHealth;
       const model = health.models?.[selected()];
       lastHealth=performance.now();
       info.textContent = model?.ready ? `IA disponível: ${model.classes.length} classes. ${auto.checked?'Mostre as mãos e faça um sinal completo.':'Clique em Reconhecer sinal.'}` : 'Modelo não treinado. Execute ATIVAR-RECONHECIMENTO.bat na pasta do HAVEN (ou TREINAR-LETRAS.bat para letras).';
       vocabulary.textContent = model?.ready ? 'Vocabulário treinado: '+model.classes.join(' · ') : 'O desenho das mãos não significa que o modelo de Libras esteja disponível.';
       capture.disabled = !active || !model?.ready || busy || !!recording;
-    } catch { lastHealth=performance.now(); health = null; info.textContent = 'API de reconhecimento indisponível. Confira o FastAPI.'; capture.disabled = true; }
+    } catch { if(active && token===generation){ lastHealth=performance.now(); health = null; info.textContent = 'Servidor de reconhecimento temporariamente indisponível. Reconectando automaticamente; rastreamento ativo.'; capture.disabled = true; } }
     finally {
       checking=false;
+      if(!active || token!==generation)return;
       if(selected()==='letters' && !health?.models?.letters?.ready){
         info.textContent=localModel?'Reconhecimento local experimental ativo. Mantenha a letra estável.':'Grave pelo menos 5 amostras válidas de cada uma de 2 ou mais letras no painel administrativo deste navegador.';
         vocabulary.textContent=localModel?'Letras locais: '+localModel.classes.join(' · '):'Nenhum modelo de letras disponível.';
@@ -81,7 +86,7 @@ import { loadLocalModel } from './local-letters.js';
       if(kind==='letters' && !health?.models?.letters?.ready && localModel){
         data=localModel.predict(frames);
       } else {
-      const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind,frames}),signal:AbortSignal.timeout(10000)});
+      const response = await fetch(api+'/api/recognition/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:kind,frames}),signal:AbortSignal.timeout(30000)});
       data = await response.json();
       if (!active || token !== generation || kind !== selected()) return;
       if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Falha na previsão.');
@@ -91,7 +96,7 @@ import { loadLocalModel } from './local-letters.js';
       output.value = kind === 'letters' ? output.value + data.label : [output.value.trim(), data.label].filter(Boolean).join(' ');
       output.dispatchEvent(new Event('input',{bubbles:true}));
       info.textContent = data.local ? `Reconhecido: ${data.label} · modelo local experimental` : `Reconhecido: ${data.label} · pontuação do modelo ${(data.confidence*100).toFixed(1)}%`;
-    } catch (e) { if (token === generation) info.textContent = e.message; }
+    } catch (e) { if (active && token === generation) { health=null; lastHealth=performance.now()-10000; info.textContent='Falha na comunicação com a IA. Reconectando automaticamente.'; } }
     finally { busy = false; capture.disabled = !active || !ready(); }
   }
   function loop() {
@@ -110,7 +115,7 @@ import { loadLocalModel } from './local-letters.js';
         if (hands.length) { if (!visibleSince) visibleSince=now; absentSince=0; }
         else { visibleSince=0; if(!absentSince) absentSince=now; if(now-absentSince>700 && !recording && !busy) armed=true; }
         if (auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>120 && ready()) beginCapture();
-        if(!recording && !busy && !ready() && now-lastHealth>10000) { lastHealth=now; checkModel(); }
+        if(!recording && !busy && !checking && !ready() && now-lastHealth>10000) { lastHealth=now; checkModel(); }
         if(recording) setProgress(100*(now-recording.start)/recording.duration);
         status.textContent = hands.length ? 'Mãos detectadas' : 'Procurando mãos';
         if (recording && now-recording.last >= 65) { recording.last=now; recording.frames.push({hands}); }
@@ -127,7 +132,7 @@ import { loadLocalModel } from './local-letters.js';
     if (active || !video.srcObject) return;
     const token = ++generation;
     active=true; info.textContent='Carregando detector de mãos…';
-    try { await load(); if (!active || token!==generation) return; last=-1; await checkModel(); if(active && token===generation) loop(); }
+    try { await load(); if (!active || token!==generation) return; last=-1; loop(); void checkModel(); }
     catch(e){ if(token===generation){ window.havenTranslatorCameraStop(); info.textContent='Detector indisponível: '+e.message; } }
   }
   function beginCapture() {
