@@ -10,7 +10,7 @@ on:
       classes:
         description: 'Space-separated MINDS-Libras class names'
         required: true
-        default: 'Banheiro Cinco Filho Vacina Aluno Amarelo Conhecer Medo'
+        default: 'all'
   push:
     paths:
       - 'app/services/libras_*.py'
@@ -33,7 +33,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.authorized_dataset
     needs: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       SIGN_CLASSES: ${{ inputs.classes }}
     steps:
@@ -44,7 +44,7 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-ml.txt
       - run: |
           read -r -a classes <<< "$SIGN_CLASSES"
-          python scripts/download_minds.py --accept-terms --classes "${classes[@]}" --signers 6 --repetitions 3
+          python scripts/download_minds.py --accept-terms --classes "${classes[@]}" --signers 8 --repetitions 5
       - run: python scripts/extract_minds_features.py
       - run: python scripts/train_words.py --output candidate-models/words.joblib
       - run: |
