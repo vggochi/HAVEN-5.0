@@ -3335,6 +3335,7 @@ function drawResult(result) {
           };
           try {
             await storeSample(sample);
+            window.dispatchEvent(new Event('haven:samples-changed'));
             recordStatus.textContent = `Amostra de ${sample.label} salva com ${sample.frame_count} quadros. `+(sentenceCapture?'Para o modelo de frases, colete 20 amostras por frase, com pelo menos 4 participantes no conjunto.':'Para palavras, grave pelo menos 5 amostras válidas de cada uma de 2 palavras e reabra o tradutor.');
             await refreshSamples();
           } catch (error) {
@@ -3388,7 +3389,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=17"></script>
+  <script type="module" src="camera-module.js?v=18"></script>
 
 </body>
 
