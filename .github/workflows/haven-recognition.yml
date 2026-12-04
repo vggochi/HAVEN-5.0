@@ -1,0 +1,62 @@
+name: HAVEN recognition training
+on:
+  workflow_dispatch:
+    inputs:
+      authorized_dataset:
+        description: 'Confirm authorization to download MINDS-Libras mirror for academic use'
+        type: boolean
+        required: true
+        default: false
+      classes:
+        description: 'Space-separated MINDS-Libras class names'
+        required: true
+        default: 'Banheiro Cinco Filho Vacina Aluno Amarelo Conhecer Medo'
+  push:
+    paths:
+      - 'app/services/libras_*.py'
+      - 'scripts/train_*.py'
+      - 'tests/test_recognition.py'
+      - '.github/workflows/haven-recognition.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p test_recognition.py
+  train:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorized_dataset
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SIGN_CLASSES: ${{ inputs.classes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt -r requirements-ml.txt
+      - run: |
+          read -r -a classes <<< "$SIGN_CLASSES"
+          python scripts/download_minds.py --accept-terms --classes "${classes[@]}" --signers 6 --repetitions 3
+      - run: python scripts/extract_minds_features.py
+      - run: python scripts/train_words.py --output candidate-models/words.joblib
+      - run: |
+          if [ -f datasets/letters/letters-export.json ]; then
+            python scripts/train_letters.py --output candidate-models/letters.joblib
+          else
+            echo "::warning::No real letter samples available; letter model not trained."
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haven-candidate-models
+          path: |
+            candidate-models/
+            reports/
+          if-no-files-found: error
