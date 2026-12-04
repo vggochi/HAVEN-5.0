@@ -3147,7 +3147,7 @@ const directVideos = words.filter(w =>
     import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32';
     import { drawHandOverlay } from './hand-overlay.js';
     import { loadMultimodal } from './multimodal.js';
-    import { sequence as validateWordSequence } from './local-words.js?v=6';
+    import { sequence as validateWordSequence } from './local-words.js?v=7';
 
     (() => {
       const $ = (selector) => document.querySelector(selector);
@@ -3405,7 +3405,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=20"></script>
+  <script type="module" src="camera-module.js?v=21"></script>
 
 </body>
 
