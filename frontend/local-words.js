@@ -17,16 +17,34 @@ function sequence(frames){
   if(!Array.isArray(frames))return null;
   const v=frames.map(frameVector).filter(Boolean);
   if(v.length<8)return null;
-  return Array.from({length:N},(_,i)=>v[Math.round(i*(v.length-1)/(N-1))]);
+  // Remove only stationary margins, preserving internal pauses and repeated strokes.
+  const motion=(a,b)=>Math.sqrt(a.reduce((sum,x,k)=>sum+(x-b[k])**2,0)/136);
+  const steps=v.slice(1).map((x,i)=>motion(x,v[i]));
+  const peak=Math.max(...steps);
+  const gate=Math.max(.025,peak*.12);
+  const first=steps.findIndex(x=>x>gate);
+  let last=steps.length-1;while(last>=0&&steps[last]<=gate)last--;
+  const clip=first>=0&&last-first>=3?v.slice(Math.max(0,first-2),Math.min(v.length,last+4)):v;
+  const res=Array.from({length:N},(_,i)=>clip[Math.round(i*(clip.length-1)/(N-1))]);
+  // Track displacement from the initial wrist position, not only absolute position.
+  const origins=[0,68].map(k=>res.find(f=>f[k+67]===1)?.slice(k+63,k+66)||[0,0,0]);
+  return res.map((f,i)=>{const prev=res[Math.max(0,i-1)];const extra=[];
+    for(const [h,k] of [0,68].entries()){
+      const present=f[k+67]===1, both=present&&prev[k+67]===1;
+      for(let j=0;j<3;j++)extra.push(present?(f[k+63+j]-origins[h][j])*2:0);
+      for(let j=0;j<3;j++)extra.push(both?(f[k+63+j]-prev[k+63+j])*3:0);
+      extra.push(both?motion(f.slice(k,k+68),prev.slice(k,k+68))*3:0);
+    }
+    return [...f,...extra];
+  });
 }
 function distance(a,b){
-  // Banded dynamic time warping accommodates different signing speeds.
   let prev=new Array(N+1).fill(Infinity);prev[0]=0;
   for(let i=1;i<=N;i++){
     const row=new Array(N+1).fill(Infinity);
-    for(let j=Math.max(1,i-5);j<=Math.min(N,i+5);j++){
-      let sum=0;for(let k=0;k<136;k++)sum+=(a[i-1][k]-b[j-1][k])**2;
-      row[j]=Math.sqrt(sum/136)+Math.min(prev[j],row[j-1],prev[j-1]);
+    for(let j=Math.max(1,i-8);j<=Math.min(N,i+8);j++){
+      let sum=0;for(let k=0;k<a[i-1].length;k++)sum+=(a[i-1][k]-b[j-1][k])**2*(k>=136?2:1);
+      row[j]=Math.sqrt(sum/a[i-1].length)+Math.min(prev[j],row[j-1],prev[j-1]);
     }
     prev=row;
   }
@@ -49,13 +67,14 @@ export function buildWordModel(samples){
   const radii=new Map();
   for(const [k,vs] of groups){
     const ds=vs.map((v,i)=>{const nearest=vs.filter((_,j)=>i!==j).map(w=>distance(v,w)).sort((a,b)=>a-b);return (nearest[0]+nearest[1]+nearest[2])/3;});
-    radii.set(k,Math.min(.22,Math.max(.025,median(ds)*1.8)));
+    radii.set(k,Math.min(.30,Math.max(.035,median(ds)*1.8)));
   }
   return {classes,counts,ready:true,predict(frames){
     const seq=sequence(frames);if(!seq)return {accepted:false,message:'Poucos quadros válidos para reconhecer o sinal.'};
-    const ranked=classes.map(label=>{const ds=groups.get(label).map(v=>distance(seq,v)).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
+    const scored=classes.flatMap(label=>groups.get(label).map(v=>({label,d:distance(seq,v)})));
+    const ranked=classes.map(label=>{const ds=scored.filter(x=>x.label===label).map(x=>x.d).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
     const [a,b]=ranked;
-    const neighbors=classes.flatMap(label=>groups.get(label).map(v=>({label,d:distance(seq,v)}))).sort((a,b)=>a.d-b.d).slice(0,5);
+    const neighbors=scored.sort((a,b)=>a.d-b.d).slice(0,5);
     const votes=neighbors.filter(n=>n.label===a.label).length;
     const pendingDistance=Math.min(Infinity,...pending.flatMap(([label,vs])=>vs.map(v=>distance(seq,v))));
     const accepted=a.d<=radii.get(a.label)&&b.d-a.d>=.018&&a.d<=b.d*.78&&votes>=4&&pendingDistance>a.d*1.15;
