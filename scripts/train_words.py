@@ -6,7 +6,8 @@ from pathlib import Path
 import joblib
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import classification_report, accuracy_score
+from sklearn.metrics import classification_report, accuracy_score, confusion_matrix, f1_score
+import json
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
 
 
@@ -14,6 +15,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--features", default="datasets/minds-libras/features.npz")
     parser.add_argument("--output", default="models/words.joblib")
+    parser.add_argument("--min-per-class", type=int, default=12)
+    parser.add_argument("--report", default="reports/words-evaluation.json")
     args = parser.parse_args()
 
     data = np.load(args.features, allow_pickle=False)
@@ -23,6 +26,9 @@ def main():
         raise SystemExit("Poucos dados: são necessárias pelo menos duas classes e 10 vídeos.")
 
     labels = set(y)
+    counts = {label: int(np.sum(y == label)) for label in sorted(labels)}
+    if min(counts.values()) < args.min_per_class:
+        raise SystemExit(f"Amostras insuficientes por classe: {counts}")
     if len(set(groups)) < 3:
         raise SystemExit("São necessários pelo menos 3 sinalizantes identificados para uma avaliação por pessoa.")
     splitter = GroupShuffleSplit(n_splits=100, test_size=0.25, random_state=42)
@@ -47,6 +53,15 @@ def main():
     print("\n=== AVALIAÇÃO HOLDOUT ===")
     print("Acurácia:", round(accuracy_score(y[test_idx], predictions), 4))
     print(classification_report(y[test_idx], predictions, zero_division=0))
+
+    report = {"samples": len(y), "counts": counts, "accuracy": float(accuracy_score(y[test_idx], predictions)),
+              "macro_f1": float(f1_score(y[test_idx], predictions, average="macro", zero_division=0)),
+              "labels": sorted(labels), "confusion_matrix": confusion_matrix(y[test_idx], predictions, labels=sorted(labels)).tolist(),
+              "per_class": classification_report(y[test_idx], predictions, output_dict=True, zero_division=0),
+              "test_signers": sorted(set(groups[test_idx]))}
+    report_path = Path(args.report)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
     final_model = RandomForestClassifier(
         n_estimators=500,
