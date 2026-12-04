@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends, Query
+from uuid import UUID
+from app.security import get_current_user
+from app.services.supabase import supabase_request
 from pydantic import BaseModel, Field, ConfigDict
 
 from app.services.libras_model import predict, MODEL_DIR, load_model
@@ -81,3 +84,29 @@ def recognition_predict(payload: PredictRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Falha no reconhecimento. Consulte o terminal do backend.") from exc
+
+class TrainingSample(BaseModel):
+    id: UUID
+    category: Literal["palavras", "alfabeto_manual"]
+    label: str = Field(min_length=1,max_length=80)
+    frames: list[Frame] = Field(min_length=8,max_length=160)
+
+def require_admin(user):
+    if (user["user"].get("app_metadata") or {}).get("role") != "admin":
+        raise HTTPException(403,"Acesso restrito a administradores.")
+
+@router.get("/training")
+async def list_training(offset: int=Query(0,ge=0), user=Depends(get_current_user)):
+    require_admin(user)
+    rows=await supabase_request("GET","/rest/v1/haven_training_samples",token=user["token"],params={"select":"id,category,label,frames,created_at","order":"id.asc","limit":20,"offset":offset}) or []
+    return {"samples":rows}
+
+@router.post("/training")
+async def save_training(sample: TrainingSample,user=Depends(get_current_user)):
+    require_admin(user)
+    label=sample.label.strip()
+    if not label or sum(bool(f.hands) for f in sample.frames)<8:
+        raise HTTPException(422,"Amostra inválida.")
+    row={"id":str(sample.id),"owner_id":user["id"],"category":sample.category,"label":label,"frames":[f.model_dump(exclude_defaults=True) for f in sample.frames]}
+    await supabase_request("POST","/rest/v1/haven_training_samples",token=user["token"],json=row,prefer="resolution=ignore-duplicates,return=minimal")
+    return {"success":True}
