@@ -36,7 +36,7 @@ import { loadLocalModel } from './local-letters.js?v=2';
     if (count) count.textContent = `${String(n).padStart(2,'0')} ${n===1?'MÃO':'MÃOS'} · ${String(n*21).padStart(2,'0')} PONTOS`;
   };
   const setProgress = (value, show=true) => { if (progress) { progress.hidden=!show; progress.firstElementChild.style.width=`${Math.max(0,Math.min(100,value))}%`; } };
-  const selected = () => mode?.value === 'letters' ? 'letters' : mode?.value === 'phrases' ? 'phrases' : 'words';
+  const selected = () => mode?.value === 'letters' ? 'letters' : mode?.value === 'phrases' ? 'phrases' : mode?.value === 'sentences' ? 'sentences' : 'words';
   const modelKind = () => selected()==='phrases'?'words':selected();
   let phraseTokens=[];
   const finish=document.createElement('button'); finish.type='button'; finish.className='btn secondary'; finish.textContent='Finalizar frase'; finish.hidden=true; start.parentElement.append(finish);
@@ -91,6 +91,7 @@ import { loadLocalModel } from './local-letters.js?v=2';
         info.textContent=localModel?'Reconhecimento local experimental ativo. Mantenha a letra estável.':'Modelo de letras não disponível. No mesmo navegador, grave 5 amostras válidas de cada uma de pelo menos 2 letras no painel de treinamento; depois volte ao tradutor.';
         vocabulary.textContent=localModel?'Letras locais: '+localModel.classes.join(' · '):'Nenhum modelo de letras disponível.';
       }
+      if(selected()==='sentences' && !health?.models?.sentences?.ready){info.textContent='Modelo de frases completas ainda não treinado. Use sinais em sequência enquanto isso.';vocabulary.textContent='Tradução de frases indisponível sem modelo validado.';}
       capture.disabled=!active||!ready()||busy||!!recording;
     }
   }
@@ -108,6 +109,7 @@ import { loadLocalModel } from './local-letters.js?v=2';
       }
       if (!active || token !== generation || kind !== selected()) return;
       if (!data.accepted || !data.label) { info.textContent = 'Sinal não identificado. Retire as mãos e tente novamente.'; return; }
+      if(kind==='sentences'){output.value=[output.value.trim(),data.label].filter(Boolean).join(' ');output.dispatchEvent(new Event('input',{bubbles:true}));info.textContent='Frase identificada: '+data.label+' — revise o resultado.';return;}
       if(kind==='phrases'){phraseTokens.push(data.label);renderPhrase();info.textContent='Sinal adicionado: '+data.label+'. Faça uma pausa breve sem as mãos ou clique em Reconhecer sinal para adicionar outro. Finalize quando terminar.';return;}
       output.value = kind === 'letters' ? output.value + data.label : [output.value.trim(), data.label].filter(Boolean).join(' ');
       output.dispatchEvent(new Event('input',{bubbles:true}));
@@ -130,14 +132,14 @@ import { loadLocalModel } from './local-letters.js?v=2';
         if (now-lastSample >= 65) { lastSample=now; preRoll.push({time:now,hands}); preRoll=preRoll.filter(f=>now-f.time<=450); }
         if (hands.length) { if (!visibleSince) visibleSince=now; absentSince=0; }
         else { visibleSince=0; if(!absentSince) absentSince=now; if(now-absentSince>700 && !recording && !busy) armed=true; }
-        if (auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>120 && ready()) beginCapture();
+        if (selected()!=='sentences' && auto.checked && armed && !busy && !recording && visibleSince && now-visibleSince>120 && ready()) beginCapture();
         if(!recording && !busy && !checking && !ready() && now-lastHealth>10000) { lastHealth=now; checkModel(); }
         if(recording) setProgress(100*(now-recording.start)/recording.duration);
         status.textContent = hands.length ? 'Mãos detectadas' : 'Procurando mãos';
         if (recording && now-recording.last >= 65) { recording.last=now; recording.frames.push({hands}); }
         if (recording && (now-recording.start >= recording.duration || (recording.kind==='phrases' && now-recording.start>=650 && absentSince && now-absentSince>=350))) {
           const clip = recording; recording = null; setProgress(100,false);
-          predict(clip.frames.slice(0,64),generation,clip.kind);
+          predict(clip.frames.slice(0,clip.kind==='sentences'?160:64),generation,clip.kind);
         }
       } catch(e) { info.textContent='Erro no detector: '+e.message; }
     }
@@ -154,12 +156,14 @@ import { loadLocalModel } from './local-letters.js?v=2';
   function beginCapture() {
     if (!active || busy || recording || !ready()) return;
     const kind=selected(); armed=false; capture.disabled=true;
-    const now=performance.now(); recording={kind,start:now,last:now,frames:preRoll.filter(f=>f.hands.length).map(({hands})=>({hands})),duration:kind==='letters'?1600:3300};
-    setProgress(0); info.textContent=kind==='letters'?'Mantenha a letra estática visível.':kind==='phrases'?'Faça um sinal completo e faça uma pausa sem as mãos.':'Faça um sinal completo agora (3,3 segundos).';
+    const now=performance.now(); recording={kind,start:now,last:now,frames:preRoll.filter(f=>f.hands.length).map(({hands})=>({hands})),duration:kind==='sentences'?9000:kind==='letters'?1600:3300};
+    setProgress(0); info.textContent=kind==='sentences'?'Faça a frase completa; clique em Encerrar captura ao terminar (máximo 9 segundos).':kind==='letters'?'Mantenha a letra estática visível.':kind==='phrases'?'Faça um sinal completo e faça uma pausa sem as mãos.':'Faça um sinal completo agora (3,3 segundos).';
   }
+  const endSentence=document.createElement('button');endSentence.type='button';endSentence.className='btn secondary';endSentence.textContent='Encerrar captura';endSentence.hidden=true;endSentence.style.display='none';start.parentElement.append(endSentence);
+  endSentence.addEventListener('click',()=>{if(!recording||recording.kind!=='sentences')return;const clip=recording;recording=null;setProgress(0,false);predict(clip.frames.slice(0,160),generation,clip.kind);});
   capture.addEventListener('click', beginCapture);
   auto.addEventListener('change',()=>{ armed=true; visibleSince=0; if(active && !busy && !recording) checkModel(); });
-  mode?.addEventListener('change',()=>{ phraseUI(); phraseTokens=[];  recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector){capture.disabled=!ready()||busy;showLocal();checkModel();} });
+  mode?.addEventListener('change',()=>{ endSentence.hidden=selected()!=='sentences';endSentence.style.display=endSentence.hidden?'none':'';phraseUI(); phraseTokens=[];  recording=null; preRoll=[]; armed=true; visibleSince=0; absentSince=0; setProgress(0,false); if(active && detector){capture.disabled=!ready()||busy;showLocal();checkModel();} });
   video.addEventListener('emptied',()=>{ if(active && !video.srcObject) end(); });
   // Compatibilidade com a versão que delega o start/stop ao módulo externo.
   window.havenTranslatorCameraStart=async()=>{
