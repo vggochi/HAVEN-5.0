@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -9,9 +10,9 @@ app=FastAPI(title='HAVEN API',description='Comunicação e acessibilidade em Lib
 app.add_middleware(CORSMiddleware,allow_origins=list(set([FRONTEND_URL,'http://localhost:5173','http://127.0.0.1:5173','http://localhost:5500','http://127.0.0.1:5500','http://localhost:8000','http://127.0.0.1:8000'])),allow_credentials=True,allow_methods=['*'],allow_headers=['*'])
 @app.get('/api/health')
 async def health():
-    return {'success':True,'status':'online','service':'HAVEN API','supabase_configured':bool(SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY and 'COLE_' not in SUPABASE_PUBLISHABLE_KEY)}
+    return {'success':True,'status':'online','service':'HAVEN API','release':'camera-v11','commit':os.getenv('RENDER_GIT_COMMIT','unknown'),'supabase_configured':bool(SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY and 'COLE_' not in SUPABASE_PUBLISHABLE_KEY)}
 for module in (auth,profile,preferences,translations,lessons,progress,dashboard,recognition): app.include_router(module.router)
-FRONTEND=Path(__file__).resolve().parents[1]/'frontend'
+FRONTEND=Path(__file__).resolve().parent/'frontend'
 @app.get('/',include_in_schema=False)
-async def home(): return FileResponse(FRONTEND/'HAVEN.html')
+async def home(): return FileResponse(FRONTEND/'HAVEN.html', headers={'Cache-Control':'no-cache, must-revalidate'})
 app.mount('/',StaticFiles(directory=FRONTEND,html=True),name='frontend')
