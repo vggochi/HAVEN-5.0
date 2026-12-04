@@ -14,13 +14,14 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, accuracy_score
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
 
-from app.services.libras_features import frame_to_vector
+from app.services.libras_features import frame_to_vector, sequence_to_vector, FRAMES_PER_SEQUENCE
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", default="datasets/letters/letters-export.json")
     parser.add_argument("--output", default="models/letters.joblib")
+    parser.add_argument("--static-only", action="store_true", help="Treina o modelo legado sem J/Z.")
     args = parser.parse_args()
 
     source = Path(args.input)
@@ -39,10 +40,18 @@ def main():
             vector = frame_to_vector(frame.get("hands", []))
             if np.any(np.abs(vector) > 1e-8):
                 vectors.append(vector)
-        if label not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" or len(label) != 1 or label in {"J", "Z"} or not vectors:
+        if label not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" or len(label) != 1 or len(vectors) < 4:
+            continue
+        if args.static_only and label in {"J", "Z"}:
             continue
         # Uma amostra gravada vira um único vetor médio; frames não são tratados como amostras independentes.
-        X.append(vectors[len(vectors)//2])
+        if args.static_only:
+            X.append(vectors[len(vectors)//2])
+        else:
+            visible = [i for i, f in enumerate(frames) if f.get("hands")]
+            if len(visible) < 8:
+                continue
+            X.append(sequence_to_vector(frames[visible[0]:visible[-1]+1]))
         y.append(label)
         groups.append(str(sample.get("contributor_code") or "sem-identificacao"))
 
@@ -79,11 +88,16 @@ def main():
         "classes": list(final_model.classes_),
         "mode": "letters",
         "feature_version": 1,
+        "sequence_model": not args.static_only,
+        "frames": FRAMES_PER_SEQUENCE,
         "samples": int(len(y)),
         "signers": sorted(set(groups)),
     }, output)
     print(f"Modelo salvo em: {output}")
-    print("J e Z são dinâmicos e foram excluídos deste modelo estático.")
+    print("Classes treinadas:", ", ".join(final_model.classes_))
+    missing = sorted({"J", "Z"} - set(final_model.classes_))
+    if missing:
+        print("Letras dinâmicas não treinadas:", ", ".join(missing))
 
 
 if __name__ == "__main__":
