@@ -3161,6 +3161,18 @@ const directVideos = words.filter(w =>
       const help = $('#adminCameraHelp');
       const recordStatus = $('#recordStatus');
       const labelSelect = $('#sampleLabel');
+      const extra=document.createElement('input');extra.maxLength=80;extra.placeholder='Digite a nova palavra';extra.hidden=true;labelSelect.after(extra);
+      const customValue=()=>labelSelect.value==='__custom__'?extra.value.trim().normalize('NFC'):labelSelect.value;
+      const cloud=document.createElement('button');cloud.type='button';cloud.className='btn secondary';cloud.textContent='Sincronizar amostras autorizadas';$('#exportSamples').after(cloud);
+      const cloudConsent=document.createElement('label');const consentInput=document.createElement('input');consentInput.type='checkbox';cloudConsent.append(consentInput,document.createTextNode(' O participante autorizou também o armazenamento no servidor privado do HAVEN.'));$('#sampleConsent').parentElement.after(cloudConsent);
+      async function cloudRequest(path,options={}){
+        const token=JSON.parse(localStorage.getItem('haven.accessToken')||'null');if(!token)throw Error('Entre com a conta administrativa.');
+        const base=(window.HAVEN_API_URL||location.origin).replace(/\/+$/,'');
+        const res=await fetch(base+'/api/recognition/training'+path,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},signal:AbortSignal.timeout(30000)});
+        const data=await res.json();if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Falha na sincronização.');return data;
+      }
+      cloud.addEventListener('click',async()=>{if(recording||preparingCapture)return;cloud.disabled=true;recordStatus.textContent='Sincronizando amostras autorizadas…';try{const local=await readSamples();const ids=new Set(local.map(x=>x.id));let sent=0,received=0;for(const x of local.filter(x=>x.cloud_consent===true&&['palavras','alfabeto_manual'].includes(x.category))){await cloudRequest('',{method:'POST',body:JSON.stringify({id:x.id,category:x.category,label:x.label,frames:x.frames.slice(0,160).map(f=>({hands:f.hands}))})});sent++;}for(let offset=0;;offset+=20){const data=await cloudRequest('?offset='+offset);for(const x of data.samples){if(!ids.has(x.id)){await storeSample(x);ids.add(x.id);received++;}}if(data.samples.length<20)break;}await refreshSamples();window.dispatchEvent(new Event('haven:samples-changed'));recordStatus.textContent='Sincronização concluída: '+sent+' enviadas/verificadas, '+received+' recebidas.';}catch(e){recordStatus.textContent=e.message+' As amostras locais foram preservadas.';}finally{cloud.disabled=false;}});
+
       let stream = null, landmarker = null, raf = 0, lastVideoTime = -1;
       let recording = false, recordingFrames = [], nextFrameAt = 0, recordingTimer = null;
       const DB_NAME = 'haven-sign-dataset';
@@ -3170,7 +3182,7 @@ const directVideos = words.filter(w =>
       const wordLabels=['Eu','Querer','Água','Banheiro','Ajuda','Obrigado','Olá','Cinco','Filho','Vacina','Precisar','Estar','Bem','Não','Ir','Gostar','Você','Nós','Ter','Comer','Beber','Comida','Café','Escola','Casa','Trabalho','Libras','Entender','Falar','Poder','Ajudar'];
       const sentenceLabels=['Eu quero água.','Eu quero ajuda.','Eu vou à escola.','Eu preciso de ajuda.','Eu estou bem.','Eu vou ao banheiro.'];
       let sentenceDetector=null, sentenceCapture=false, preparingCapture=false;
-      function updateLabels(){labelSelect.replaceChildren(new Option('Selecione um sinal',''));const cat=$('#sampleCategory').value;for(const label of cat==='frases_completas'?sentenceLabels:cat==='palavras'?wordLabels:labels)labelSelect.add(new Option(cat==='alfabeto_manual'?'Letra '+label:label,label));updateRecordButton();}
+      function updateLabels(){labelSelect.replaceChildren(new Option('Selecione um sinal',''));const cat=$('#sampleCategory').value;for(const label of cat==='frases_completas'?sentenceLabels:cat==='palavras'?wordLabels:labels)labelSelect.add(new Option(cat==='alfabeto_manual'?'Letra '+label:label,label));if(cat==='palavras')labelSelect.add(new Option('Outra palavra…','__custom__'));extra.hidden=true;updateRecordButton();}
       labels.forEach(letter => {
         const option = document.createElement('option');
         option.value = letter;
@@ -3208,7 +3220,7 @@ const directVideos = words.filter(w =>
         });
       }
       function updateRecordButton() {
-        recordButton.disabled = !landmarker || !stream || !labelSelect.value || !$('#sampleConsent').checked || recording || preparingCapture;
+        recordButton.disabled = !landmarker || !stream || !customValue() || !$('#sampleConsent').checked || recording || preparingCapture;
       }
       function setCanvasSize() {
         if (!video.videoWidth || !video.videoHeight) return;
@@ -3300,8 +3312,9 @@ function drawResult(result) {
         updateRecordButton();
       }
       async function beginRecording() {
-        if (!labelSelect.value || !$('#sampleConsent').checked || !landmarker || !stream || recording || preparingCapture) return;
-        const capturedLabel=labelSelect.value, capturedCategory=$('#sampleCategory').value, capturedContributor=$('#sampleContributor').value.trim()||null;
+        if (!customValue() || !$('#sampleConsent').checked || !landmarker || !stream || recording || preparingCapture) return;
+        const capturedCloud=consentInput.checked;
+        const capturedLabel=customValue(), capturedCategory=$('#sampleCategory').value, capturedContributor=$('#sampleContributor').value.trim()||null;
         sentenceCapture=capturedCategory==='frases_completas';
         if(sentenceCapture){if(!capturedContributor){recordStatus.textContent='Informe um código anônimo de participante para validar o modelo de frases.';return;}const currentStream=stream;preparingCapture=true;updateRecordButton();recordStatus.textContent='Carregando detectores de rosto e corpo…';try{sentenceDetector=await loadMultimodal();}catch(error){recordStatus.textContent='Não foi possível carregar os detectores: '+error.message;return;}finally{preparingCapture=false;updateRecordButton();}if(!stream||stream!==currentStream||!$('#sampleConsent').checked)return;}
         recordingFrames = [];
@@ -3327,6 +3340,7 @@ function drawResult(result) {
             schema_version: 1,
             category: capturedCategory,
             label: capturedLabel,
+            cloud_consent:capturedCloud,
             ...(sentenceCapture?{translation:capturedLabel}:{}),
             contributor_code: capturedContributor,
             capture_duration_ms: duration,
@@ -3349,9 +3363,9 @@ function drawResult(result) {
         try {
           const samples = await readSamples();
           $('#sampleTotal').textContent = samples.length;
-          const counts = samples.reduce((acc, sample) => (acc[sample.label] = (acc[sample.label] || 0) + 1, acc), {});
+          const counts = samples.reduce((acc, sample) => (acc[sample.label] = (acc[sample.label] || 0) + 1, acc), Object.create(null));
           const entries = Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0]));
-          $('#sampleList').innerHTML = entries.length ? entries.map(([label, count]) => `<div class="sample-row"><span><strong>${label}</strong></span><span>${count} amostra(s)</span></div>`).join('') : '<div class="empty">Nenhuma amostra registrada neste navegador.</div>';
+          $('#sampleList').innerHTML = entries.length ? entries.map(([label, count]) => `<div class="sample-row"><span><strong>${String(label).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</strong></span><span>${count} amostra(s)</span></div>`).join('') : '<div class="empty">Nenhuma amostra registrada neste navegador.</div>';
         } catch (error) {
           $('#sampleList').innerHTML = '<div class="empty">Não foi possível ler as amostras locais.</div>';
         }
@@ -3371,7 +3385,7 @@ function drawResult(result) {
       stopButton.addEventListener('click', stopCamera);
       recordButton.addEventListener('click', beginRecording);
       $('#sampleCategory').addEventListener('change',updateLabels);
-      labelSelect.addEventListener('change', updateRecordButton);
+      labelSelect.addEventListener('change',()=>{extra.hidden=labelSelect.value!=='__custom__';updateRecordButton();});extra.addEventListener('input',updateRecordButton);
       $('#sampleConsent').addEventListener('change', updateRecordButton);
       $('#refreshSamples').addEventListener('click', refreshSamples);
       $('#exportSamples').addEventListener('click', () => exportSamples().catch(error => { recordStatus.textContent = error.message; }));
@@ -3391,7 +3405,7 @@ function drawResult(result) {
       logo.addEventListener('load', update); logo.addEventListener('error', update); update();
     })();
   </script>
-  <script type="module" src="camera-module.js?v=19"></script>
+  <script type="module" src="camera-module.js?v=20"></script>
 
 </body>
 
