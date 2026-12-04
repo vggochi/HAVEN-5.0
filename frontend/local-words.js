@@ -37,24 +37,29 @@ export function buildWordModel(samples){
   const groups=new Map();
   for(const s of samples){
     if(s.category!=='palavras'||typeof s.label!=='string'||!s.label.trim())continue;
-    const seq=sequence(s.frames);if(!seq)continue;
-    const label=s.label.trim();if(!groups.has(label))groups.set(label,[]);
+    const label=s.label.trim().normalize('NFC').toLocaleLowerCase('pt-BR');
+    const seq=sequence(s.frames);if(!seq)continue;if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(seq);
   }
   const counts=Object.fromEntries([...groups].map(([k,v])=>[k,v.length]));
+  const pending=[...groups].filter(([k,v])=>v.length<5);
   for(const [k,v] of groups){if(v.length<5)groups.delete(k);else groups.set(k,v.slice(-30));}
   const classes=[...groups.keys()].sort();
   if(classes.length<2)return {classes:[],counts,ready:false};
   const radii=new Map();
   for(const [k,vs] of groups){
-    const ds=vs.map((v,i)=>Math.min(...vs.filter((_,j)=>i!==j).map(w=>distance(v,w))));
-    radii.set(k,Math.min(.28,Math.max(.035,median(ds)*2.2)));
+    const ds=vs.map((v,i)=>{const nearest=vs.filter((_,j)=>i!==j).map(w=>distance(v,w)).sort((a,b)=>a-b);return (nearest[0]+nearest[1]+nearest[2])/3;});
+    radii.set(k,Math.min(.22,Math.max(.025,median(ds)*1.8)));
   }
   return {classes,counts,ready:true,predict(frames){
     const seq=sequence(frames);if(!seq)return {accepted:false,message:'Poucos quadros válidos para reconhecer o sinal.'};
     const ranked=classes.map(label=>{const ds=groups.get(label).map(v=>distance(seq,v)).sort((a,b)=>a-b);return {label,d:(ds[0]+ds[1]+ds[2])/3};}).sort((a,b)=>a.d-b.d);
     const [a,b]=ranked;
-    return {label:a.label,accepted:a.d<=radii.get(a.label)&&b.d-a.d>=.018&&a.d<=b.d*.82,local:true,message:'Sinal local incerto. Repita o movimento completo.'};
+    const neighbors=classes.flatMap(label=>groups.get(label).map(v=>({label,d:distance(seq,v)}))).sort((a,b)=>a.d-b.d).slice(0,5);
+    const votes=neighbors.filter(n=>n.label===a.label).length;
+    const pendingDistance=Math.min(Infinity,...pending.flatMap(([label,vs])=>vs.map(v=>distance(seq,v))));
+    const accepted=a.d<=radii.get(a.label)&&b.d-a.d>=.018&&a.d<=b.d*.78&&votes>=4&&pendingDistance>a.d*1.15;
+    return {label:accepted?a.label:null,candidate:a.label,accepted,local:true,diagnostics:{distance:a.d,margin:b.d-a.d,votes,threshold:radii.get(a.label)},message:accepted?'Sinal identificado.':'Sinal ambíguo ou diferente das amostras. Repita o movimento completo.'};
   }};
 }
 export async function loadWordModel(){
