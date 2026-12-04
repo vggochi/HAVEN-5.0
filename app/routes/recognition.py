@@ -27,8 +27,8 @@ class Frame(BaseModel):
 
 
 class PredictRequest(BaseModel):
-    mode: Literal["letters", "words"]
-    frames: list[Frame] = Field(min_length=1, max_length=64)
+    mode: Literal["letters", "words", "sentences"]
+    frames: list[Frame] = Field(min_length=1, max_length=160)
 
 
 def model_status(mode: str):
@@ -37,6 +37,8 @@ def model_status(mode: str):
         return {"ready": False, "classes": []}
     try:
         payload = load_model(str(path), path.stat().st_mtime_ns)
+        if mode == "sentences" and payload.get("mode") != "sentences":
+            return {"ready": False, "classes": [], "error": "Modelo incompatível"}
         return {"ready": True, "classes": [str(x) for x in payload["model"].classes_]}
     except Exception:
         return {"ready": False, "classes": [], "error": "Modelo incompatível ou inválido"}
@@ -47,8 +49,8 @@ def recognition_health():
     return {
         "success": True,
         "service": "HAVEN Libras Recognition",
-        "modes": ["letters", "words"],
-        "models": {mode: model_status(mode) for mode in ("letters", "words")},
+        "modes": ["letters", "words", "sentences"],
+        "models": {mode: model_status(mode) for mode in ("letters", "words", "sentences")},
     }
 
 
